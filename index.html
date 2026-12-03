@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="es" translate="no">
+<head>
+    <meta charset="UTF-8">
+    <meta name="google" content="notranslate">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>Locusphere.org — What was, and what could be — here.</title>
+    <meta name="description" content="Open georeferenced registry of architectural volumes and heritage at real scale.">
+
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Lora:ital,wght@0,400;0,500;1,400&family=Playfair+Display:wght@400;500;600;700&display=swap" rel="stylesheet">
+
+    <link rel="stylesheet" href="styles.css?v=30">
+
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+
+    <script type="importmap">
+    {
+        "imports": {
+            "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+            "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+        }
+    }
+    </script>
+</head>
+<body>
+    <!-- Capa de cámara desacoplada (respaldo iOS / navegadores sin WebXR) -->
+    <video id="bg-camera" autoplay playsinline webkit-playsinline muted></video>
+    <div id="cameraFallback" class="camera-fallback" aria-hidden="true"></div>
+    <div id="canvas-container"></div>
+
+    <!-- Raíz única para WebXR dom-overlay (incluye HUD + modales) -->
+    <div id="xr-overlay-root">
+        <div id="ui-layer">
+            <header class="top-header">
+                <button id="btnInfo" class="masthead-trigger" type="button" aria-label="Locusphere.org">
+                    <h1 class="masthead-wordmark notranslate" translate="no" id="brandHome">
+                        <span class="wm-initial">L</span><span class="wm-body">OCUSPHERE</span><span class="wm-tld">.org</span>
+                    </h1>
+                    <span class="masthead-rule" aria-hidden="true"></span>
+                    <p class="masthead-tagline notranslate" translate="no">What was, and what could be — here.</p>
+                </button>
+            </header>
+
+            <!-- Botón de respaldo si Safari o un WebView bloquean el vídeo en modo 3DOF -->
+            <button id="btnWakeCamera" class="wake-camera-pill hidden" type="button" data-i18n="wake_camera">
+                Activar cámara
+            </button>
+
+            <!-- Píldora discreta para entrar/salir de seguimiento espacial 6DOF nativo -->
+            <button id="btnEnterXr" class="xr-mode-pill hidden" type="button" data-i18n="enter_6dof">
+                Activar 6DOF
+            </button>
+
+            <!-- Guía discreta al situar punto de apoyo -->
+            <div id="supportReticleBadge" class="support-reticle-badge hidden" aria-live="polite">
+                <span class="support-pulse-dot" aria-hidden="true"></span>
+                <span id="supportReticleText" data-i18n="support_banner">Encaja y pulsa Anclar</span>
+            </div>
+
+            <!-- Aviso editorial discreto si el dispositivo/navegador no dispone de WebXR / ARCore -->
+            <div id="arCompatBanner" class="ar-compat-banner hidden" role="status" aria-live="polite">
+                <span class="ar-compat-dot" aria-hidden="true"></span>
+                <p id="arCompatText" class="ar-compat-text" data-i18n="ar_compat_notice">
+                    Este dispositivo o navegador no dispone de WebXR / ARCore, necesarios para la inmersión espacial 3D completa. Puedes explorar el volumen en pantalla.
+                </p>
+                <button id="btnDismissArCompat" class="ar-compat-close" type="button" aria-label="Cerrar aviso">×</button>
+            </div>
+
+            <div class="bottom-stage">
+                <aside id="anchorCard" class="anchor-card hidden" data-category="memoria">
+                    <div class="anchor-card-body">
+                        <!-- Fila superior única: Categoría a la izquierda · Volumen, Reportar y Cerrar a la derecha -->
+                        <div class="anchor-card-top">
+                            <div class="anchor-badge-group">
+                                <span id="anchorCategoryBadge" class="category-pill">Memoria</span>
+                                <span id="anchorCountdown" class="countdown-tag hidden"></span>
+                            </div>
+                            <div class="anchor-top-controls">
+                                <button id="btnToggleSolidity" class="top-pill-btn" type="button" data-i18n="depth_toggle">Volumen</button>
+                                <button id="btnReportAnchor" class="icon-flag-btn hidden" type="button" aria-label="Reportar" title="Reportar">⚑</button>
+                                <button id="btnCloseAnchor" class="icon-close-sm" type="button" aria-label="Cerrar">×</button>
+                            </div>
+                        </div>
+
+                        <h2 id="anchorTitle" class="anchor-title" data-i18n="untitled">Lugar sin título</h2>
+
+                        <!-- Enlace o contexto breve (solo visible si el autor lo añadió) -->
+                        <div id="anchorMetaRow" class="anchor-meta-row hidden">
+                            <p id="anchorDesc" class="anchor-desc hidden"></p>
+                            <a id="anchorLink" class="anchor-link hidden" href="#" target="_blank" rel="noopener noreferrer"></a>
+                        </div>
+
+                        <!-- Fila de valoración -->
+                        <div id="ratingSection" class="rating-row">
+                            <div class="rating-display-group">
+                                <span class="star-monogram notranslate" translate="no" aria-hidden="true">L</span>
+                                <div class="rating-stars-passive" id="ratingStarsDisplay" aria-hidden="true">
+                                    <span class="passive-star" data-star="1">★</span>
+                                    <span class="passive-star" data-star="2">★</span>
+                                    <span class="passive-star" data-star="3">★</span>
+                                    <span class="passive-star" data-star="4">★</span>
+                                    <span class="passive-star" data-star="5">★</span>
+                                </div>
+                                <span id="ratingSummary" class="rating-summary" data-i18n="no_votes_yet">Sin votos</span>
+                            </div>
+
+                            <button id="btnTriggerRate" class="rate-action-pill has-halo" type="button" data-i18n="rate_btn">
+                                Valorar
+                            </button>
+                        </div>
+
+                        <!-- Selector táctil amplio que se despliega al pulsar "Valorar" -->
+                        <div id="ratingPickerDrawer" class="rating-picker-drawer hidden" role="group">
+                            <span class="picker-prompt" data-i18n="rate_prompt">Puntuación</span>
+                            <div class="picker-stars-row" id="ratingPickerStars">
+                                <button class="picker-star-btn" type="button" data-star="1">1 ★</button>
+                                <button class="picker-star-btn" type="button" data-star="2">2 ★</button>
+                                <button class="picker-star-btn" type="button" data-star="3">3 ★</button>
+                                <button class="picker-star-btn" type="button" data-star="4">4 ★</button>
+                                <button class="picker-star-btn" type="button" data-star="5">5 ★</button>
+                            </div>
+                        </div>
+
+                        <!-- 3 pasos: Ajustar · Anclar · Compartir -->
+                        <div class="anchor-actions three-steps">
+                            <button id="btnVisitorAdjust" class="chip-btn" type="button" data-i18n="adjust">Ajustar</button>
+                            <button id="btnCardAnchor" class="chip-btn chip-btn-anchored" type="button" data-i18n="anchor_btn">Anclar</button>
+                            <button id="btnShareAnchor" class="chip-btn chip-btn-primary" type="button" data-i18n="share">Compartir</button>
+                        </div>
+                    </div>
+                </aside>
+
+                <div id="fabContainer" class="fab-container">
+                    <label for="glbInput" class="astrolabe-btn" aria-label="Añadir volumen 3D">
+                        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                            <path d="M12 5.5V18.5M5.5 12H18.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+                        </svg>
+                    </label>
+                    <input type="file" id="glbInput" accept=".glb,model/gltf-binary" hidden>
+                </div>
+
+                <!-- Barra gestual durante el ajuste -->
+                <section id="tactileHud" class="tactile-hud hidden">
+                    <p id="hudHintText" class="hud-hint" data-i18n="hud_hint">1 dedo: situar · 2 dedos: escala, giro y altura</p>
+                    <div class="hud-confirm-row two-cols" id="hudConfirmRow">
+                        <button id="btnCancelAdjust" class="hud-secondary-btn" type="button" data-i18n="cancel">Cancelar</button>
+                        <button id="btnConfirmPlace" class="hud-primary-btn" type="button" data-i18n="anchor_btn">Anclar</button>
+                    </div>
+                </section>
+            </div>
+        </div>
+
+        <!-- Píldora de estado global siempre por encima de los modales -->
+        <div id="statusPill" class="status-pill hidden" role="status" aria-live="polite"></div>
+
+        <div id="classifyModal" class="modal-backdrop hidden">
+            <div class="editorial-sheet">
+                <div class="sheet-header">
+                    <h3 data-i18n="classify_title">Publicar lugar</h3>
+                    <button id="btnCloseClassify" class="icon-close-sm" type="button">×</button>
+                </div>
+
+                <div class="category-selector" id="categorySelector">
+                    <button type="button" class="cat-option" data-cat="memoria">
+                        <span class="cat-dot dot-memoria"></span>
+                        <div>
+                            <strong data-i18n="cat_memoria">Memoria</strong>
+                            <small data-i18n="cat_memoria_desc">Patrimonio histórico</small>
+                        </div>
+                    </button>
+
+                    <button type="button" class="cat-option selected" data-cat="vision">
+                        <span class="cat-dot dot-vision"></span>
+                        <div>
+                            <strong data-i18n="cat_vision">Visión</strong>
+                            <small data-i18n="cat_vision_desc">Nueva creación</small>
+                        </div>
+                    </button>
+
+                    <button type="button" class="cat-option" data-cat="comercial">
+                        <span class="cat-dot dot-comercial"></span>
+                        <div>
+                            <strong data-i18n="cat_comercial">Comercial</strong>
+                            <small data-i18n="cat_comercial_desc">Plazo garantizado</small>
+                        </div>
+                    </button>
+                </div>
+
+                <div id="commercialDurationBox" class="commercial-box hidden">
+                    <div class="commercial-term-row">
+                        <label data-i18n="duration_label">Plazo:</label>
+                        <div class="duration-pills">
+                            <button type="button" class="dur-btn selected" data-days="30" data-i18n="days_30">30 días</button>
+                            <button type="button" class="dur-btn" data-days="365" data-i18n="year_1">1 año</button>
+                        </div>
+                    </div>
+                    <span class="commercial-beta-tag" data-i18n="commercial_beta_note">Fase piloto · Sin coste temporal</span>
+                </div>
+
+                <details class="optional-fields">
+                    <summary data-i18n="optional_meta">Título, enlace o servidor externo (opcional)</summary>
+                    <div class="fields-stack">
+                        <input type="text" id="inputTitle" maxlength="90" placeholder="Título">
+                        <textarea id="inputDesc" rows="2" maxlength="280" placeholder="Contexto breve"></textarea>
+                        <input type="url" id="inputLink" placeholder="https://es.wikipedia.org/wiki/...">
+                        <div class="byos-field-group">
+                            <input type="url" id="inputByosUrl" placeholder="BYOS: https://tu-servidor.org/modelo.glb">
+                            <small class="byos-hint" data-i18n="byos_hint">Alojamiento externo (.glb) · Conserva texturas sin coste de nube</small>
+                        </div>
+                    </div>
+                </details>
+
+                <button id="btnPublishAnchor" class="publish-btn" type="button" data-i18n="publish_share">Publicar y compartir</button>
+            </div>
+        </div>
+
+        <div id="radarModal" class="modal-backdrop hidden">
+            <div class="editorial-sheet">
+                <div class="sheet-header">
+                    <h3 data-i18n="radar_title">Esfera cercana</h3>
+                    <button id="btnCloseRadar" class="icon-close-sm" type="button">×</button>
+                </div>
+                <div class="radar-status-row">
+                    <p id="radarGpsStatus" class="sheet-subtitle" data-i18n="radar_locating">Buscando GPS...</p>
+                    <button id="btnRetryGps" class="chip-btn chip-btn-compact" type="button" data-i18n="refresh">Actualizar</button>
+                </div>
+                <div id="radarList" class="radar-list"></div>
+            </div>
+        </div>
+
+        <div id="infoModal" class="modal-backdrop hidden">
+            <div class="editorial-sheet">
+                <div class="sheet-header">
+                    <h3 class="notranslate" translate="no">Locusphere.org</h3>
+                    <button id="btnCloseInfo" class="icon-close-sm" type="button">×</button>
+                </div>
+                <p class="editorial-quote" data-i18n="org_tagline">«La esfera abierta de los lugares»</p>
+                <p class="sheet-body" data-i18n="org_desc">
+                    Registro abierto de volúmenes arquitectónicos y patrimonio a escala real en el espacio físico.
+                </p>
+                <div class="legend-grid">
+                    <div class="legend-item">
+                        <span class="cat-dot dot-memoria"></span>
+                        <span><strong data-i18n="cat_memoria">Memoria</strong> — <span data-i18n="legend_memoria">Patrimonio</span></span>
+                    </div>
+                    <div class="legend-item">
+                        <span class="cat-dot dot-vision"></span>
+                        <span><strong data-i18n="cat_vision">Visión</strong> — <span data-i18n="legend_vision">Nueva creación</span></span>
+                    </div>
+                    <div class="legend-item">
+                        <span class="cat-dot dot-comercial"></span>
+                        <span><strong data-i18n="cat_comercial">Comercial</strong> — <span data-i18n="legend_comercial">Plazo patrocinado</span></span>
+                    </div>
+                </div>
+                <button id="btnExplore" class="chip-btn chip-btn-full" type="button" data-i18n="explore">Explorar</button>
+                <div class="lang-switch-row">
+                    <span>ES / EN</span>
+                    <div class="lang-pills">
+                        <button id="langEs" class="lang-btn active" type="button">ES</button>
+                        <button id="langEn" class="lang-btn" type="button">EN</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script type="module" src="app.js?v=30"></script>
+</body>
+</html>
