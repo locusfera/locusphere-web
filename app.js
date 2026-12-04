@@ -29,8 +29,9 @@ const I18N = {
         cancel: 'Cancelar',
         refresh: 'Actualizar',
         wake_camera: 'Activar cámara',
-        enter_6dof: 'Activar 6DOF',
+        enter_6dof: '6DOF · Off',
         active_6dof: '6DOF activo',
+        resume_6dof_prompt: 'Toca la pantalla para continuar en 6DOF',
         untitled: 'Lugar sin título',
         rate_btn: 'Valorar',
         rated_btn: 'Valorado',
@@ -68,7 +69,8 @@ const I18N = {
         status_support_locked: 'Anclado · Camina alrededor',
         status_landscape_immersive: 'Vista inmersiva · Gira a vertical para ficha',
         status_6dof_started: '6DOF activo',
-        status_6dof_ended: '6DOF finalizado',
+        status_6dof_relocalized: '6DOF reactivado · Encaja y pulsa Anclar',
+        status_6dof_manual_off: '6DOF desactivado · Modo pantalla',
         status_camera_denied: 'Cámara bloqueada',
         status_publishing: 'Publicando...',
         status_published: 'Publicado y enlace copiado',
@@ -98,8 +100,9 @@ const I18N = {
         cancel: 'Cancel',
         refresh: 'Refresh',
         wake_camera: 'Enable camera',
-        enter_6dof: 'Enable 6DOF',
+        enter_6dof: '6DOF · Off',
         active_6dof: '6DOF active',
+        resume_6dof_prompt: 'Tap anywhere to resume 6DOF',
         untitled: 'Untitled place',
         rate_btn: 'Rate',
         rated_btn: 'Rated',
@@ -137,7 +140,8 @@ const I18N = {
         status_support_locked: 'Anchored · Walk around',
         status_landscape_immersive: 'Immersive view · Rotate upright for card',
         status_6dof_started: '6DOF active',
-        status_6dof_ended: '6DOF ended',
+        status_6dof_relocalized: '6DOF resumed · Align and tap Anchor',
+        status_6dof_manual_off: '6DOF off · Screen mode',
         status_camera_denied: 'Camera blocked',
         status_publishing: 'Publishing...',
         status_published: 'Published & link copied',
@@ -187,6 +191,9 @@ const state = {
     xrSupported: false,
     xrActive: false,
     xrSession: null,
+    userDisabledXr: false,
+    xrInterruptedBySystem: false,
+    needsRelocalization: false,
     isLandscapeImmersive: false,
     isScalingGesture: false,
     gps: { lat: 37.1773, lng: -3.5986, alt: 0, accuracy: null, ready: false },
@@ -252,6 +259,7 @@ function setImmersiveLandscape(active) {
         }
     }
     updateArCompatibilityNotice();
+    updateXrResumePromptUI();
 }
 
 function updateArCompatibilityNotice() {
@@ -712,7 +720,6 @@ function formatDimensionMeters(meters) {
 function updateDimensionOverlay() {
     if (!currentModelWrapper || !dimensionRig) return;
 
-    // Interpolación suave de opacidad para las líneas 3D
     dimensionFadeProgress += (dimensionTargetAlpha - dimensionFadeProgress) * 0.22;
     if (Math.abs(dimensionTargetAlpha - dimensionFadeProgress) < 0.01) {
         dimensionFadeProgress = dimensionTargetAlpha;
@@ -1038,6 +1045,7 @@ function stopFallbackCameraStream() {
         state.cameraStream.getTracks().forEach((t) => t.stop());
         state.cameraStream = null;
     }
+    document.getElementById('cameraFallback')?.classList.remove('hidden');
 }
 
 function updateXrButtonUI() {
@@ -1054,10 +1062,26 @@ function updateXrButtonUI() {
         : I18N[state.lang].enter_6dof;
 }
 
+function updateXrResumePromptUI() {
+    const btn = document.getElementById('btnResumeXr');
+    if (!btn) return;
+
+    const shouldPrompt = (
+        state.xrSupported &&
+        !state.xrActive &&
+        !state.userDisabledXr &&
+        state.xrInterruptedBySystem &&
+        !state.isLandscapeImmersive
+    );
+
+    btn.classList.toggle('hidden', !shouldPrompt);
+}
+
 async function detectWebXRSupport() {
     if (!navigator.xr || typeof navigator.xr.isSessionSupported !== 'function') {
         state.xrSupported = false;
         updateXrButtonUI();
+        updateXrResumePromptUI();
         updateArCompatibilityNotice();
         return false;
     }
@@ -1071,6 +1095,7 @@ async function detectWebXRSupport() {
         state.xrSupported = false;
     }
     updateXrButtonUI();
+    updateXrResumePromptUI();
     updateArCompatibilityNotice();
     return state.xrSupported;
 }
@@ -1089,7 +1114,12 @@ async function enterWebXRSession(silentIfUnsupported = true) {
 
         stopFallbackCameraStream();
 
-        if (anchorPivot && camera) {
+        const wasRelocalizing = state.needsRelocalization;
+        state.needsRelocalization = false;
+        state.xrInterruptedBySystem = false;
+        state.userDisabledXr = false;
+
+        if (!wasRelocalizing && anchorPivot && camera) {
             const { forward } = getCameraHorizontalBasis();
             const camYawRad = Math.atan2(-forward.x, -forward.z);
             const camYawDeg = (THREE.MathUtils.radToDeg(camYawRad) + 360) % 360;
@@ -1110,31 +1140,61 @@ async function enterWebXRSession(silentIfUnsupported = true) {
         state.xrSession = session;
         state.xrActive = true;
         document.body.classList.add('xr-session-active');
+        document.getElementById('btnWakeCamera')?.classList.add('hidden');
+        updateXrResumePromptUI();
         updateArCompatibilityNotice();
 
         session.addEventListener('end', () => {
+            const endedByManualToggle = state.userDisabledXr;
             state.xrActive = false;
             state.xrSession = null;
             document.body.classList.remove('xr-session-active');
             camera.position.set(0, 0, 0);
+
+            const hasModelInScene = Boolean(currentModelWrapper || state.activeAnchor || state.localDraftAnchor);
+
+            if (!endedByManualToggle) {
+                // La sesión fue interrumpida por el sistema operativo (ej. al ir a WhatsApp)
+                state.xrInterruptedBySystem = true;
+                if (hasModelInScene) {
+                    state.needsRelocalization = true;
+                    state.supportLocked = false;
+                }
+            } else {
+                // El usuario desactivó 6DOF manualmente: activamos cámara de respaldo limpia
+                state.xrInterruptedBySystem = false;
+                if (!state.cameraPermissionDenied) {
+                    startCameraStream(true);
+                }
+            }
+
             syncPivotFromTopographicPose();
             updateXrButtonUI();
+            updateXrResumePromptUI();
             updateArCompatibilityNotice();
-            if (!state.cameraPermissionDenied) {
-                startCameraStream();
-            }
-            showStatus(I18N[state.lang].status_6dof_ended);
         });
 
         await renderer.xr.setSession(session);
-        syncPivotFromTopographicPose();
+
+        if (wasRelocalizing && (currentModelWrapper || state.activeAnchor || state.localDraftAnchor)) {
+            // El origen (0,0,0) de ARCore es nuevo: situamos el modelo frente al usuario conservando escala
+            placeInFrontOfCamera(2.6, -1.15, true);
+            if (state.mode === 'viewing') {
+                enterAdjustmentMode('placing_support');
+            }
+            showStatus(I18N[state.lang].status_6dof_relocalized);
+        } else {
+            syncPivotFromTopographicPose();
+            showStatus(I18N[state.lang].status_6dof_started);
+        }
+
         updateXrButtonUI();
-        showStatus(I18N[state.lang].status_6dof_started);
+        updateXrResumePromptUI();
         return true;
     } catch (err) {
-        console.warn('WebXR immersive-ar fallback to 3DOF:', err);
-        state.xrSupported = false;
+        console.warn('WebXR immersive-ar pending user gesture or fallback:', err);
         updateXrButtonUI();
+        updateXrResumePromptUI();
         updateArCompatibilityNotice();
         if (!silentIfUnsupported && !state.cameraPermissionDenied) {
             startCameraStream();
@@ -1605,7 +1665,7 @@ function revealCameraFeed() {
 }
 
 function showWakeCameraButton() {
-    if (state.xrActive) return;
+    if (state.xrActive || state.xrSupported) return;
     document.getElementById('btnWakeCamera')?.classList.remove('hidden');
 }
 
@@ -1643,11 +1703,17 @@ async function startCameraStream(forceRetry = false) {
         state.cameraPermissionDenied = false;
     }
 
-    if (state.cameraStream && state.cameraStream.active) {
-        if (video.srcObject !== state.cameraStream) {
-            video.srcObject = state.cameraStream;
+    if (state.cameraStream) {
+        const videoTracks = state.cameraStream.getVideoTracks();
+        const hasLiveTrack = state.cameraStream.active && videoTracks.some((t) => t.readyState === 'live');
+        if (hasLiveTrack) {
+            if (video.srcObject !== state.cameraStream) {
+                video.srcObject = state.cameraStream;
+            }
+            return ensureVideoPlayback(video);
         }
-        return ensureVideoPlayback(video);
+        videoTracks.forEach((t) => t.stop());
+        state.cameraStream = null;
     }
 
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
@@ -1724,36 +1790,73 @@ async function startCameraStream(forceRetry = false) {
     }
 }
 
-function installSilentCameraWakeup() {
+function installZeroFrictionRecovery() {
     const video = document.getElementById('bg-camera');
 
-    const wakeCameraIfPaused = async () => {
-        if (state.xrActive) return;
-        if (state.cameraStream && state.cameraStream.active) {
-            if (video && (video.paused || video.readyState < 2)) {
-                await ensureVideoPlayback(video);
-            } else if (video && video.videoWidth > 0) {
-                revealCameraFeed();
+    const handleUserGestureRecovery = async (e) => {
+        // Si el usuario tocó directamente el botón de apagar/encender 6DOF, dejamos que su handler actúe
+        if (e?.target instanceof Element && e.target.closest('#btnEnterXr')) {
+            return;
+        }
+
+        // 1. Si el dispositivo soporta 6DOF y no fue desactivado manualmente por el usuario,
+        // cualquier toque en la pantalla reanuda el 6DOF con cero fricción.
+        if (state.xrSupported && !state.xrActive && !state.userDisabledXr && state.xrInterruptedBySystem) {
+            const resumed = await enterWebXRSession(true);
+            if (resumed) return;
+        }
+
+        // 2. En modo cámara respaldo (sin WebXR o con 6DOF apagado por excepción), asegurar vídeo activo
+        if (!state.xrActive) {
+            if (state.cameraStream) {
+                const live = state.cameraStream.active &&
+                    state.cameraStream.getVideoTracks().some((t) => t.readyState === 'live');
+                if (live && video && (video.paused || video.readyState < 2)) {
+                    await ensureVideoPlayback(video);
+                } else if (live && video && video.videoWidth > 0) {
+                    revealCameraFeed();
+                } else if (!live && !state.cameraPermissionDenied) {
+                    await startCameraStream(true);
+                }
+            } else if (!state.cameraPermissionDenied && (!state.xrSupported || state.userDisabledXr)) {
+                await startCameraStream();
             }
-        } else if (!state.cameraPermissionDenied) {
-            await startCameraStream();
         }
     };
 
-    window.addEventListener('pointerdown', wakeCameraIfPaused, { passive: true });
-    window.addEventListener('touchstart', wakeCameraIfPaused, { passive: true });
+    window.addEventListener('pointerup', handleUserGestureRecovery, { passive: true });
+    window.addEventListener('touchend', handleUserGestureRecovery, { passive: true });
 
-    document.addEventListener('visibilitychange', () => {
+    document.addEventListener('visibilitychange', async () => {
         if (document.visibilityState === 'visible') {
-            wakeCameraIfPaused();
+            updateXrButtonUI();
+            updateXrResumePromptUI();
+
+            if (!state.xrActive) {
+                if (!state.xrSupported || state.userDisabledXr) {
+                    await startCameraStream(true);
+                } else {
+                    // Garantizamos fondo limpio mientras espera el toque para 6DOF
+                    document.getElementById('cameraFallback')?.classList.remove('hidden');
+                }
+            }
         }
     });
 }
 
 async function initCameraAndSensors() {
     await detectWebXRSupport();
-    installSilentCameraWakeup();
-    await startCameraStream();
+    installZeroFrictionRecovery();
+
+    if (state.xrSupported && !state.userDisabledXr) {
+        // En dispositivos con WebXR, 6DOF es el modo natural por defecto
+        state.xrInterruptedBySystem = true;
+        updateXrResumePromptUI();
+        await startCameraStream();
+    } else {
+        await startCameraStream();
+    }
+
     startGpsWatch();
     window.addEventListener('deviceorientation', handleDeviceOrientation);
 }
@@ -2170,6 +2273,7 @@ function enterAdjustmentMode(mode) {
 
 function lockSupportAndEnterWalkMode(announce = true) {
     state.supportLocked = true;
+    state.needsRelocalization = false;
     state.mode = 'viewing';
     syncHeaderLayoutState();
     hideDimensionsImmediately();
@@ -2231,7 +2335,13 @@ async function handleGlbSelection(file) {
     }
 
     await requestIOSGyroPermissionIfNeeded();
-    if (!state.xrActive && !state.cameraPermissionDenied) {
+    if (state.xrSupported && !state.xrActive && !state.userDisabledXr) {
+        const started = await enterWebXRSession(true);
+        if (!started) {
+            state.xrInterruptedBySystem = true;
+            updateXrResumePromptUI();
+        }
+    } else if (!state.xrActive && !state.cameraPermissionDenied) {
         startCameraStream();
     }
 
@@ -2243,6 +2353,7 @@ async function handleGlbSelection(file) {
     state.localDraftAnchor = null;
     state.isCreatorPreview = true;
     state.solidDepthMode = false;
+    state.needsRelocalization = false;
     document.getElementById('btnToggleSolidity')?.classList.remove('chip-btn-active');
 
     state.pendingFile = file;
@@ -2442,6 +2553,7 @@ async function openAnchorInScene(anchor, distanceMeters = null, options = {}) {
     state.localDraftAnchor = null;
     state.isCreatorPreview = Boolean(options.isCreatorPreview);
     state.solidDepthMode = false;
+    state.needsRelocalization = false;
     document.getElementById('btnToggleSolidity')?.classList.remove('chip-btn-active');
     syncHeaderLayoutState();
 
@@ -2577,7 +2689,7 @@ async function openNearbyRadar() {
         btn.append(left, arrow);
         btn.addEventListener('click', async () => {
             modal.classList.add('hidden');
-            if (state.xrSupported && !state.xrActive) {
+            if (state.xrSupported && !state.xrActive && !state.userDisabledXr) {
                 await enterWebXRSession(true);
             }
             openAnchorInScene(item, dist, {
@@ -2626,6 +2738,7 @@ function applyLanguage(lang, persistChoice = false) {
     });
 
     updateXrButtonUI();
+    updateXrResumePromptUI();
 
     const inputTitle = document.getElementById('inputTitle');
     const inputDesc = document.getElementById('inputDesc');
@@ -2671,12 +2784,22 @@ function bindUIEvents() {
         document.getElementById('arCompatBanner')?.classList.add('hidden');
     });
 
+    // Interruptor manual por excepción para apagar/encender 6DOF
     on('btnEnterXr', 'click', async () => {
         if (state.xrActive) {
+            state.userDisabledXr = true;
+            state.xrInterruptedBySystem = false;
             await exitWebXRSession();
+            showStatus(I18N[state.lang].status_6dof_manual_off);
         } else {
+            state.userDisabledXr = false;
             await enterWebXRSession(false);
         }
+    });
+
+    on('btnResumeXr', 'click', async () => {
+        state.userDisabledXr = false;
+        await enterWebXRSession(false);
     });
 
     on('btnWakeCamera', 'click', async () => {
@@ -2709,7 +2832,7 @@ function bindUIEvents() {
     });
 
     on('btnConfirmPlace', 'click', async () => {
-        if (state.xrSupported && !state.xrActive) {
+        if (state.xrSupported && !state.xrActive && !state.userDisabledXr) {
             await enterWebXRSession(true);
         }
         await requestIOSGyroPermissionIfNeeded();
@@ -2717,7 +2840,7 @@ function bindUIEvents() {
     });
 
     on('btnCardAnchor', 'click', async () => {
-        if (state.xrSupported && !state.xrActive) {
+        if (state.xrSupported && !state.xrActive && !state.userDisabledXr) {
             await enterWebXRSession(true);
         }
         await requestIOSGyroPermissionIfNeeded();
@@ -2763,6 +2886,7 @@ function bindUIEvents() {
         state.localDraftAnchor = null;
         state.pendingFile = null;
         state.isCreatorPreview = false;
+        state.needsRelocalization = false;
         closeRatingPickerDrawer();
         if (state.pendingBlobUrl) {
             URL.revokeObjectURL(state.pendingBlobUrl);
@@ -2780,7 +2904,7 @@ function bindUIEvents() {
     });
 
     on('btnVisitorAdjust', 'click', async () => {
-        if (state.xrSupported && !state.xrActive) {
+        if (state.xrSupported && !state.xrActive && !state.userDisabledXr) {
             await enterWebXRSession(true);
         }
         await requestIOSGyroPermissionIfNeeded();
