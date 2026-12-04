@@ -188,6 +188,7 @@ const state = {
     xrActive: false,
     xrSession: null,
     isLandscapeImmersive: false,
+    isScalingGesture: false,
     gps: { lat: 37.1773, lng: -3.5986, alt: 0, accuracy: null, ready: false },
     smoothedGps: null,
     pose: {
@@ -212,7 +213,7 @@ const SOUL_PALETTE = {
         edgeHex: 0x132E36,
         emissiveHex: 0x1D3B44,
         ringHex: 0x2F6F78,
-        dimLineHex: 0x4FA3AE
+        dimLineHex: 0x7AD0DC
     },
     vision: {
         coreHex: 0xF9EED8,
@@ -220,7 +221,7 @@ const SOUL_PALETTE = {
         edgeHex: 0x3D2D10,
         emissiveHex: 0x3A2C12,
         ringHex: 0xC98821,
-        dimLineHex: 0xE8A838
+        dimLineHex: 0xF4C46A
     },
     comercial: {
         coreHex: 0xF9DDD7,
@@ -228,7 +229,7 @@ const SOUL_PALETTE = {
         edgeHex: 0x4A1B14,
         emissiveHex: 0x421A13,
         ringHex: 0xD95B49,
-        dimLineHex: 0xF27A68
+        dimLineHex: 0xF8A193
     }
 };
 
@@ -245,6 +246,7 @@ function setImmersiveLandscape(active) {
 
     if (next) {
         closeRatingPickerDrawer();
+        hideDimensionsImmediately();
         if (state.mode === 'viewing' && (state.activeAnchor || state.localDraftAnchor)) {
             showStatus(I18N[state.lang].status_landscape_immersive);
         }
@@ -507,10 +509,15 @@ function buildGroundAnchorCircle(radius = 1.25, category = 'vision') {
 }
 
 /* ==========================================
-   COTAS ARQUITECTÓNICAS EN METROS (3D + HUD)
+   COTAS LUMINOSAS EN METROS (APARICIÓN AL ESCALAR)
    ========================================== */
 
 let dimensionRig = null;
+let dimensionFadeTimer = null;
+let dimensionHideTimer = null;
+let dimensionFadeProgress = 0;
+let dimensionTargetAlpha = 0;
+
 const _dimWorldPt = new THREE.Vector3();
 const _dimProjPt = new THREE.Vector3();
 
@@ -531,28 +538,25 @@ function buildDimensionRig(size, category = 'vision') {
     const xRight = halfX + pad;
 
     const mainPts = [
-        // Cota Ancho (X) en borde frontal derecho/izquierdo
+        // Cota Ancho (X)
         new THREE.Vector3(-halfX, yGround, zFront),
         new THREE.Vector3(halfX, yGround, zFront),
-        // Topes de Ancho
         new THREE.Vector3(-halfX, yGround, zFront - tick),
         new THREE.Vector3(-halfX, yGround, zFront + tick),
         new THREE.Vector3(halfX, yGround, zFront - tick),
         new THREE.Vector3(halfX, yGround, zFront + tick),
 
-        // Cota Fondo (Z) en borde lateral derecho
+        // Cota Fondo (Z)
         new THREE.Vector3(xRight, yGround, -halfZ),
         new THREE.Vector3(xRight, yGround, halfZ),
-        // Topes de Fondo
         new THREE.Vector3(xRight - tick, yGround, -halfZ),
         new THREE.Vector3(xRight + tick, yGround, -halfZ),
         new THREE.Vector3(xRight - tick, yGround, halfZ),
         new THREE.Vector3(xRight + tick, yGround, halfZ),
 
-        // Cota Alto (Y) vertical en esquina frontal derecha
+        // Cota Alto (Y)
         new THREE.Vector3(xRight, yGround, zFront),
         new THREE.Vector3(xRight, heightY, zFront),
-        // Topes de Alto
         new THREE.Vector3(xRight - tick * 0.85, yGround, zFront),
         new THREE.Vector3(xRight + tick * 0.85, yGround, zFront),
         new THREE.Vector3(xRight - tick * 0.85, heightY, zFront),
@@ -563,13 +567,14 @@ function buildDimensionRig(size, category = 'vision') {
     const mainMat = new THREE.LineBasicMaterial({
         color: pal.dimLineHex,
         transparent: true,
-        opacity: 0.92,
+        opacity: 0,
         depthTest: true,
         depthWrite: false
     });
     const mainLines = new THREE.LineSegments(mainGeo, mainMat);
     mainLines.userData.isDimensionRig = true;
     mainLines.userData.isDimMain = true;
+    mainLines.userData.maxOpacity = 0.88;
     mainLines.renderOrder = 4;
     group.add(mainLines);
 
@@ -593,24 +598,90 @@ function buildDimensionRig(size, category = 'vision') {
     const witnessMat = new THREE.LineBasicMaterial({
         color: pal.dimLineHex,
         transparent: true,
-        opacity: 0.36,
+        opacity: 0,
         depthTest: true,
         depthWrite: false
     });
     const witnessLines = new THREE.LineSegments(witnessGeo, witnessMat);
     witnessLines.userData.isDimensionRig = true;
     witnessLines.userData.isDimWitness = true;
+    witnessLines.userData.maxOpacity = 0.34;
     witnessLines.renderOrder = 3;
     group.add(witnessLines);
 
     group.userData.baseSize = { x: size.x, y: size.y, z: size.z };
     group.userData.anchorsLocal = {
-        w: new THREE.Vector3(0, yGround + 0.02, zFront),
-        d: new THREE.Vector3(xRight, yGround + 0.02, 0),
+        w: new THREE.Vector3(0, yGround + 0.025, zFront),
+        d: new THREE.Vector3(xRight, yGround + 0.025, 0),
         h: new THREE.Vector3(xRight, heightY * 0.5, zFront)
     };
 
     return group;
+}
+
+function triggerScalingDimensions(autoFadeAfterMs = 0) {
+    if (!currentModelWrapper || !dimensionRig || state.isLandscapeImmersive) return;
+    if (!isAdjustingMode()) return;
+
+    clearTimeout(dimensionFadeTimer);
+    clearTimeout(dimensionHideTimer);
+
+    state.isScalingGesture = true;
+    dimensionTargetAlpha = 1;
+    dimensionRig.visible = true;
+
+    const layer = document.getElementById('dimensionLabelsLayer');
+    if (layer) {
+        layer.classList.remove('hidden');
+        requestAnimationFrame(() => layer.classList.add('is-visible'));
+    }
+
+    if (autoFadeAfterMs > 0) {
+        scheduleDimensionsFadeOut(autoFadeAfterMs);
+    }
+}
+
+function scheduleDimensionsFadeOut(delayMs = 750) {
+    clearTimeout(dimensionFadeTimer);
+    clearTimeout(dimensionHideTimer);
+
+    dimensionFadeTimer = setTimeout(() => {
+        state.isScalingGesture = false;
+        dimensionTargetAlpha = 0;
+
+        const layer = document.getElementById('dimensionLabelsLayer');
+        layer?.classList.remove('is-visible');
+
+        dimensionHideTimer = setTimeout(() => {
+            if (!state.isScalingGesture) {
+                layer?.classList.add('hidden');
+                if (dimensionRig) dimensionRig.visible = false;
+            }
+        }, 380);
+    }, delayMs);
+}
+
+function hideDimensionsImmediately() {
+    clearTimeout(dimensionFadeTimer);
+    clearTimeout(dimensionHideTimer);
+    state.isScalingGesture = false;
+    dimensionTargetAlpha = 0;
+    dimensionFadeProgress = 0;
+
+    if (dimensionRig) {
+        dimensionRig.visible = false;
+        dimensionRig.traverse((obj) => {
+            if (obj.userData?.isDimensionRig && obj.material) {
+                obj.material.opacity = 0;
+            }
+        });
+    }
+
+    const layer = document.getElementById('dimensionLabelsLayer');
+    if (layer) {
+        layer.classList.remove('is-visible');
+        layer.classList.add('hidden');
+    }
 }
 
 function updateDimensionCategory(category) {
@@ -638,28 +709,30 @@ function formatDimensionMeters(meters) {
     return `${Math.round(meters)} m`;
 }
 
-function shouldShowDimensions() {
-    if (!currentModelWrapper || !dimensionRig || state.isLandscapeImmersive) return false;
-    const classifyOpenWithDraft = Boolean(
-        state.pendingFile &&
-        !document.getElementById('classifyModal')?.classList.contains('hidden')
-    );
-    return isAdjustingMode() || classifyOpenWithDraft;
-}
-
 function updateDimensionOverlay() {
-    const layer = document.getElementById('dimensionLabelsLayer');
-    if (!layer) return;
+    if (!currentModelWrapper || !dimensionRig) return;
 
-    const visible = shouldShowDimensions();
-    if (!visible) {
-        if (dimensionRig) dimensionRig.visible = false;
-        layer.classList.add('hidden');
+    // Interpolación suave de opacidad para las líneas 3D
+    dimensionFadeProgress += (dimensionTargetAlpha - dimensionFadeProgress) * 0.22;
+    if (Math.abs(dimensionTargetAlpha - dimensionFadeProgress) < 0.01) {
+        dimensionFadeProgress = dimensionTargetAlpha;
+    }
+
+    if (dimensionFadeProgress <= 0.005 && !state.isScalingGesture) {
+        if (dimensionRig.visible) dimensionRig.visible = false;
         return;
     }
 
     dimensionRig.visible = true;
-    layer.classList.remove('hidden');
+    dimensionRig.traverse((obj) => {
+        if (obj.userData?.isDimensionRig && obj.material) {
+            const maxOp = obj.userData.maxOpacity ?? 0.85;
+            obj.material.opacity = maxOp * dimensionFadeProgress;
+        }
+    });
+
+    const layer = document.getElementById('dimensionLabelsLayer');
+    if (!layer || layer.classList.contains('hidden')) return;
 
     const baseSize = dimensionRig.userData.baseSize;
     const anchorsLocal = dimensionRig.userData.anchorsLocal;
@@ -670,17 +743,17 @@ function updateDimensionOverlay() {
         {
             el: document.getElementById('dimBadgeW'),
             localPt: anchorsLocal.w,
-            label: `↔ ${formatDimensionMeters(baseSize.x * s)}`
+            label: formatDimensionMeters(baseSize.x * s)
         },
         {
             el: document.getElementById('dimBadgeD'),
             localPt: anchorsLocal.d,
-            label: `⤢ ${formatDimensionMeters(baseSize.z * s)}`
+            label: formatDimensionMeters(baseSize.z * s)
         },
         {
             el: document.getElementById('dimBadgeH'),
             localPt: anchorsLocal.h,
-            label: `↕ ${formatDimensionMeters(baseSize.y * s)}`
+            label: formatDimensionMeters(baseSize.y * s)
         }
     ];
 
@@ -830,6 +903,7 @@ function disposeObject3D(root) {
 }
 
 function clearPivotModels() {
+    hideDimensionsImmediately();
     if (!anchorPivot) return;
     for (let i = anchorPivot.children.length - 1; i >= 0; i--) {
         const child = anchorPivot.children[i];
@@ -838,7 +912,6 @@ function clearPivotModels() {
     }
     currentModelWrapper = null;
     dimensionRig = null;
-    document.getElementById('dimensionLabelsLayer')?.classList.add('hidden');
 }
 
 function exportStrippedGlbBlob(object3D) {
@@ -1381,6 +1454,9 @@ function initTactileGestures() {
 
         if (activePointers.size >= 2) {
             twoFingerState = computeTwoFingerMetrics();
+            if (isAdjusting) {
+                triggerScalingDimensions(0);
+            }
         } else if (isAdjusting && activePointers.size === 1) {
             twoFingerState = null;
         }
@@ -1422,6 +1498,10 @@ function initTactileGestures() {
             if (!current || !twoFingerState) {
                 twoFingerState = current;
                 return;
+            }
+
+            if (!state.isScalingGesture) {
+                triggerScalingDimensions(0);
             }
 
             let dScale = 1;
@@ -1483,6 +1563,9 @@ function initTactileGestures() {
         activePointers.delete(e.pointerId);
         if (activePointers.size < 2) {
             twoFingerState = null;
+            if (state.isScalingGesture) {
+                scheduleDimensionsFadeOut(750);
+            }
         }
     };
 
@@ -1503,6 +1586,7 @@ function initTactileGestures() {
             state.manualWalkOffset.north += (-forward.z) * step;
             syncPivotFromTopographicPose();
         } else {
+            triggerScalingDimensions(850);
             const factor = e.deltaY < 0 ? 1.07 : 0.93;
             window.LocusphereEngine.applyDeltaTransform({ scaleFactor: factor });
         }
@@ -2061,6 +2145,7 @@ function enterAdjustmentMode(mode) {
     state.supportLocked = false;
     syncHeaderLayoutState();
     closeRatingPickerDrawer();
+    hideDimensionsImmediately();
 
     const activeCat = state.activeAnchor?.categoria || state.localDraftAnchor?.categoria || state.selectedCategory || 'vision';
     updateDimensionCategory(activeCat);
@@ -2087,6 +2172,7 @@ function lockSupportAndEnterWalkMode(announce = true) {
     state.supportLocked = true;
     state.mode = 'viewing';
     syncHeaderLayoutState();
+    hideDimensionsImmediately();
 
     establishWalkOrigin(state.gps.lat, state.gps.lng, state.gps.alt);
     syncPivotFromTopographicPose();
@@ -2119,6 +2205,7 @@ function lockSupportAndEnterWalkMode(announce = true) {
 }
 
 function exitAdjustmentMode() {
+    hideDimensionsImmediately();
     document.getElementById('tactileHud')?.classList.add('hidden');
     document.getElementById('supportReticleBadge')?.classList.add('hidden');
     document.getElementById('fabContainer')?.classList.remove('hidden');

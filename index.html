@@ -11,7 +11,7 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Lora:ital,wght@0,400;0,500;1,400&family=Playfair+Display:wght@400;500;600;700&display=swap" rel="stylesheet">
 
-    <link rel="stylesheet" href="styles.css?v=31">
+    <link rel="stylesheet" href="styles.css?v=32">
 
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 
@@ -32,7 +32,7 @@
 
     <!-- Raíz única para WebXR dom-overlay (incluye HUD + cotas + modales) -->
     <div id="xr-overlay-root">
-        <!-- Etiquetas métricas flotantes en pantalla (sincronizadas con el volumen 3D) -->
+        <!-- Etiquetas métricas luminosas en pantalla (emergen solo al escalar) -->
         <div id="dimensionLabelsLayer" class="dimension-labels-layer hidden" aria-hidden="true">
             <div id="dimBadgeW" class="dim-pill" data-category="vision"></div>
             <div id="dimBadgeD" class="dim-pill" data-category="vision"></div>
@@ -273,6 +273,6 @@
         </div>
     </div>
 
-    <script type="module" src="app.js?v=31"></script>
+    <script type="module" src="app.js?v=32"></script>
 </body>
 </html>

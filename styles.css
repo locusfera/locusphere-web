@@ -105,7 +105,7 @@ body.optical-see-through .camera-fallback {
 }
 
 /* ===========================
-   COTAS ARQUITECTÓNICAS EN PANTALLA
+   COTAS LUMINOSAS INTEGRADAS EN EL ESPACIO
    =========================== */
 
 .dimension-labels-layer {
@@ -114,6 +114,12 @@ body.optical-see-through .camera-fallback {
     z-index: 8;
     pointer-events: none;
     overflow: hidden;
+    opacity: 0;
+    transition: opacity 0.34s ease;
+}
+
+.dimension-labels-layer.is-visible {
+    opacity: 1;
 }
 
 .dim-pill {
@@ -121,59 +127,50 @@ body.optical-see-through .camera-fallback {
     top: 0;
     left: 0;
     transform: translate3d(-9999px, -9999px, 0);
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    padding: 3px 8px;
-    border-radius: 999px;
-    background: rgba(15, 23, 32, 0.80);
-    color: #F4F8FC;
+    padding: 0;
+    background: none;
+    border: none;
+    box-shadow: none;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    color: #F4C46A;
     font-family: var(--font-mono);
-    font-size: 0.72rem;
-    font-weight: 500;
-    line-height: 1.15;
-    letter-spacing: 0.01em;
+    font-size: 0.78rem;
+    font-weight: 400;
+    line-height: 1.1;
+    letter-spacing: 0.03em;
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
-    border: 1px solid rgba(212, 148, 42, 0.58);
-    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.30);
-    backdrop-filter: blur(10px);
-    -webkit-backdrop-filter: blur(10px);
+    text-shadow:
+        0 1px 3px rgba(10, 16, 24, 0.90),
+        0 0 10px rgba(10, 16, 24, 0.65),
+        0 0 18px rgba(232, 168, 56, 0.32);
     will-change: transform, opacity;
-    transition: opacity 0.14s ease, border-color 0.2s ease;
-}
-
-.dim-pill::before {
-    content: "";
-    width: 5px;
-    height: 5px;
-    border-radius: 50%;
-    background: var(--accent-vision);
-    flex-shrink: 0;
+    transition: opacity 0.22s ease, color 0.22s ease;
 }
 
 .dim-pill[data-category="memoria"] {
-    border-color: rgba(79, 163, 174, 0.62);
-}
-
-.dim-pill[data-category="memoria"]::before {
-    background: #5EB5C0;
+    color: #82D4DE;
+    text-shadow:
+        0 1px 3px rgba(10, 16, 24, 0.90),
+        0 0 10px rgba(10, 16, 24, 0.65),
+        0 0 18px rgba(79, 163, 174, 0.34);
 }
 
 .dim-pill[data-category="vision"] {
-    border-color: rgba(232, 168, 56, 0.62);
-}
-
-.dim-pill[data-category="vision"]::before {
-    background: #E8A838;
+    color: #F4C46A;
+    text-shadow:
+        0 1px 3px rgba(10, 16, 24, 0.90),
+        0 0 10px rgba(10, 16, 24, 0.65),
+        0 0 18px rgba(232, 168, 56, 0.34);
 }
 
 .dim-pill[data-category="comercial"] {
-    border-color: rgba(242, 122, 104, 0.64);
-}
-
-.dim-pill[data-category="comercial"]::before {
-    background: #F27A68;
+    color: #F8A193;
+    text-shadow:
+        0 1px 3px rgba(10, 16, 24, 0.90),
+        0 0 10px rgba(10, 16, 24, 0.65),
+        0 0 18px rgba(242, 122, 104, 0.34);
 }
 
 body.immersive-landscape .dimension-labels-layer {
@@ -1476,6 +1473,7 @@ body.immersive-landscape .ar-compat-banner {
     .anchor-card,
     .editorial-sheet,
     .ar-compat-banner,
+    .dimension-labels-layer,
     .dim-pill {
         animation: none !important;
         transition: none !important;
