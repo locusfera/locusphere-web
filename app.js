@@ -15,6 +15,7 @@ const VOTED_STORAGE_KEY = 'locusphere_voted_anchors_v2';
 const REPORTED_STORAGE_KEY = 'locusphere_reported_anchors_v1';
 const LANG_STORAGE_KEY = 'locusphere_lang_v1';
 const MIN_VOTES_FOR_FULL_VITALITY = 3;
+const DEFAULT_FLOOR_DROP_METERS = 1.35;
 
 const MAX_HOSTED_RAW_BYTES = 8 * 1024 * 1024;
 const MAX_HOSTED_STRIPPED_BYTES = 3 * 1024 * 1024;
@@ -38,9 +39,9 @@ const I18N = {
         rate_prompt: 'Puntuación',
         no_votes_yet: 'Sin votos',
         report_tooltip: 'Reportar contenido',
-        support_banner: 'Encaja y pulsa Anclar',
+        support_banner: 'Apunta al suelo y pulsa Anclar',
         ar_compat_notice: 'Este dispositivo o navegador no dispone de WebXR / ARCore, necesarios para la inmersión espacial 3D completa. Puedes explorar el volumen en pantalla.',
-        hud_hint: '1 dedo: situar · 2 dedos: escala, giro y altura',
+        hud_hint: 'Mueve el móvil o 1 dedo en suelo · 2 dedos: escala y giro',
         classify_title: 'Publicar lugar',
         cat_memoria: 'Memoria',
         cat_memoria_desc: 'Patrimonio histórico',
@@ -64,12 +65,12 @@ const I18N = {
         radar_locating: 'Buscando GPS...',
         org_tagline: '«La esfera abierta de los lugares»',
         org_desc: 'Registro abierto de volúmenes arquitectónicos y patrimonio a escala real en el espacio físico.',
-        status_loaded: 'Ajusta y pulsa Anclar',
-        status_place_support: 'Encaja y pulsa Anclar',
-        status_support_locked: 'Anclado · Camina alrededor',
+        status_loaded: 'Apunta al suelo y pulsa Anclar',
+        status_place_support: 'Apunta al suelo y pulsa Anclar',
+        status_support_locked: 'Anclado en el suelo · Camina alrededor',
         status_landscape_immersive: 'Vista inmersiva · Gira a vertical para ficha',
         status_6dof_started: '6DOF activo',
-        status_6dof_relocalized: '6DOF reactivado · Encaja y pulsa Anclar',
+        status_6dof_relocalized: '6DOF reactivado · Apunta al suelo y pulsa Anclar',
         status_6dof_manual_off: '6DOF desactivado · Modo pantalla',
         status_camera_denied: 'Cámara bloqueada',
         status_publishing: 'Publicando...',
@@ -109,9 +110,9 @@ const I18N = {
         rate_prompt: 'Rating',
         no_votes_yet: 'No ratings',
         report_tooltip: 'Report content',
-        support_banner: 'Align and tap Anchor',
+        support_banner: 'Aim at the floor and tap Anchor',
         ar_compat_notice: 'This device or browser lacks WebXR / ARCore (Google Play Services for AR), required for full 3D spatial immersion. You can still explore the volume on screen.',
-        hud_hint: '1 finger: move · 2 fingers: scale, rotate & height',
+        hud_hint: 'Move phone or 1 finger on floor · 2 fingers: scale & rotate',
         classify_title: 'Publish place',
         cat_memoria: 'Memory',
         cat_memoria_desc: 'Historical heritage',
@@ -135,12 +136,12 @@ const I18N = {
         radar_locating: 'Locating GPS...',
         org_tagline: '“The open sphere of places”',
         org_desc: 'Open spatial registry of architectural volumes and heritage at real scale in the physical world.',
-        status_loaded: 'Align and tap Anchor',
-        status_place_support: 'Align and tap Anchor',
-        status_support_locked: 'Anchored · Walk around',
+        status_loaded: 'Aim at the floor and tap Anchor',
+        status_place_support: 'Aim at the floor and tap Anchor',
+        status_support_locked: 'Anchored on floor · Walk around',
         status_landscape_immersive: 'Immersive view · Rotate upright for card',
         status_6dof_started: '6DOF active',
-        status_6dof_relocalized: '6DOF resumed · Align and tap Anchor',
+        status_6dof_relocalized: '6DOF resumed · Aim at the floor and tap Anchor',
         status_6dof_manual_off: '6DOF off · Screen mode',
         status_camera_denied: 'Camera blocked',
         status_publishing: 'Publishing...',
@@ -186,6 +187,8 @@ const state = {
     commercialDays: 30,
     solidDepthMode: false,
     supportLocked: false,
+    floorAimLocked: false,
+    detectedFloorY: null,
     cameraStream: null,
     cameraPermissionDenied: false,
     xrSupported: false,
@@ -201,7 +204,7 @@ const state = {
     pose: {
         x: 0,
         y: 2.5,
-        z: -1.1,
+        z: -DEFAULT_FLOOR_DROP_METERS,
         azimut: 0,
         scale: 1.0
     },
@@ -455,7 +458,7 @@ function buildGroundAnchorCircle(radius = 1.25, category = 'vision') {
     const ringMat = new THREE.MeshBasicMaterial({
         color: pal.ringHex,
         transparent: true,
-        opacity: 0.86,
+        opacity: 0.90,
         side: THREE.DoubleSide,
         depthTest: true,
         depthWrite: false
@@ -470,7 +473,7 @@ function buildGroundAnchorCircle(radius = 1.25, category = 'vision') {
     const innerRingMat = new THREE.MeshBasicMaterial({
         color: pal.ringHex,
         transparent: true,
-        opacity: 0.72,
+        opacity: 0.78,
         side: THREE.DoubleSide,
         depthTest: true,
         depthWrite: false
@@ -485,7 +488,7 @@ function buildGroundAnchorCircle(radius = 1.25, category = 'vision') {
     const discMat = new THREE.MeshBasicMaterial({
         color: pal.ringHex,
         transparent: true,
-        opacity: 0.14,
+        opacity: 0.16,
         side: THREE.DoubleSide,
         depthTest: true,
         depthWrite: false
@@ -505,7 +508,7 @@ function buildGroundAnchorCircle(radius = 1.25, category = 'vision') {
     const crossMat = new THREE.LineBasicMaterial({
         color: pal.ringHex,
         transparent: true,
-        opacity: 0.85,
+        opacity: 0.88,
         depthTest: true,
         depthWrite: false
     });
@@ -586,7 +589,6 @@ function buildDimensionRig(size, category = 'vision') {
     mainLines.renderOrder = 4;
     group.add(mainLines);
 
-    // Líneas testigo sutiles hacia las esquinas de la envolvente
     const witnessPts = [
         new THREE.Vector3(-halfX, yGround, halfZ),
         new THREE.Vector3(-halfX, yGround, zFront),
@@ -968,14 +970,18 @@ function exportStrippedGlbBlob(object3D) {
 }
 
 /* ==========================================
-   MOTOR THREE.JS + WEBXR 6DOF + RESPALDO 3DOF
+   MOTOR THREE.JS + WEBXR 6DOF + HIT-TEST SUELO
    ========================================== */
 
 let scene, camera, renderer, anchorPivot, currentModelWrapper = null;
+let xrHitTestSource = null;
+let xrHitTestRequested = false;
+
 const loader = new GLTFLoader();
 const targetCameraQuat = new THREE.Quaternion();
 const _forwardVec = new THREE.Vector3();
 const _rightVec = new THREE.Vector3();
+const _rayDir = new THREE.Vector3();
 const _camWorldPos = new THREE.Vector3();
 const _xrCamQuat = new THREE.Quaternion();
 const _xrUpVec = new THREE.Vector3();
@@ -1114,6 +1120,10 @@ async function enterWebXRSession(silentIfUnsupported = true) {
 
         stopFallbackCameraStream();
 
+        xrHitTestSource = null;
+        xrHitTestRequested = false;
+        state.detectedFloorY = null;
+
         const wasRelocalizing = state.needsRelocalization;
         state.needsRelocalization = false;
         state.xrInterruptedBySystem = false;
@@ -1148,20 +1158,21 @@ async function enterWebXRSession(silentIfUnsupported = true) {
             const endedByManualToggle = state.userDisabledXr;
             state.xrActive = false;
             state.xrSession = null;
+            xrHitTestSource = null;
+            xrHitTestRequested = false;
+            state.detectedFloorY = null;
             document.body.classList.remove('xr-session-active');
             camera.position.set(0, 0, 0);
 
             const hasModelInScene = Boolean(currentModelWrapper || state.activeAnchor || state.localDraftAnchor);
 
             if (!endedByManualToggle) {
-                // La sesión fue interrumpida por el sistema operativo (ej. al ir a WhatsApp)
                 state.xrInterruptedBySystem = true;
                 if (hasModelInScene) {
                     state.needsRelocalization = true;
                     state.supportLocked = false;
                 }
             } else {
-                // El usuario desactivó 6DOF manualmente: activamos cámara de respaldo limpia
                 state.xrInterruptedBySystem = false;
                 if (!state.cameraPermissionDenied) {
                     startCameraStream(true);
@@ -1177,10 +1188,11 @@ async function enterWebXRSession(silentIfUnsupported = true) {
         await renderer.xr.setSession(session);
 
         if (wasRelocalizing && (currentModelWrapper || state.activeAnchor || state.localDraftAnchor)) {
-            // El origen (0,0,0) de ARCore es nuevo: situamos el modelo frente al usuario conservando escala
-            placeInFrontOfCamera(2.6, -1.15, true);
+            placeOnFloorInFrontOfCamera(2.4, true);
             if (state.mode === 'viewing') {
                 enterAdjustmentMode('placing_support');
+            } else {
+                state.floorAimLocked = false;
             }
             showStatus(I18N[state.lang].status_6dof_relocalized);
         } else {
@@ -1252,13 +1264,21 @@ function getObserverTopographicOffset() {
     };
 }
 
-function placeInFrontOfCamera(distance = 2.6, heightOffset = -1.15, keepScale = true) {
+function getEffectiveFloorHeight() {
+    const observer = getObserverTopographicOffset();
+    if (state.xrActive && typeof state.detectedFloorY === 'number') {
+        return state.detectedFloorY;
+    }
+    return observer.up - DEFAULT_FLOOR_DROP_METERS;
+}
+
+function placeOnFloorInFrontOfCamera(distance = 2.4, keepScale = true) {
     const { forward } = getCameraHorizontalBasis();
     const observer = getObserverTopographicOffset();
+    const floorY = getEffectiveFloorHeight();
 
     const targetEast = observer.east + forward.x * distance;
     const targetNorth = observer.north + (-forward.z) * distance;
-    const targetUp = observer.up + heightOffset;
 
     const yawRad = Math.atan2(-forward.x, -forward.z);
     const azimutDeg = (THREE.MathUtils.radToDeg(yawRad) + 360) % 360;
@@ -1266,10 +1286,62 @@ function placeInFrontOfCamera(distance = 2.6, heightOffset = -1.15, keepScale = 
     window.LocusphereEngine.setAbsoluteTransform({
         x: targetEast,
         y: targetNorth,
-        z: targetUp,
+        z: floorY,
         azimut: azimutDeg,
         scale: keepScale ? state.pose.scale : 1.0
     });
+}
+
+function updateAutoFloorPlacement(xrFrame) {
+    if (!currentModelWrapper || !isAdjustingMode() || state.floorAimLocked) return;
+
+    // 1. Si WebXR Hit-Test detecta la superficie real del suelo donde apunta el móvil:
+    if (state.xrActive && xrFrame && xrHitTestSource) {
+        try {
+            const refSpace = renderer.xr.getReferenceSpace();
+            const hits = xrFrame.getHitTestResults(xrHitTestSource);
+            if (refSpace && hits && hits.length > 0) {
+                const hitPose = hits[0].getPose(refSpace);
+                if (hitPose) {
+                    const p = hitPose.transform.position;
+                    state.detectedFloorY = p.y;
+
+                    const targetX = p.x;
+                    const targetY = -p.z;
+
+                    state.pose.x += (targetX - state.pose.x) * 0.35;
+                    state.pose.y += (targetY - state.pose.y) * 0.35;
+                    state.pose.z = p.y;
+                    syncPivotFromTopographicPose();
+                    return;
+                }
+            }
+        } catch (_) {}
+    }
+
+    // 2. Proyección geométrica al plano del suelo según la inclinación del móvil:
+    const activeCam = getActiveCameraObject();
+    activeCam.getWorldPosition(_camWorldPos);
+    activeCam.getWorldDirection(_rayDir);
+
+    // Solo proyectamos al suelo cuando el móvil apunta hacia abajo (al menos ~3.5 grados)
+    if (_rayDir.y >= -0.06) return;
+
+    const observer = getObserverTopographicOffset();
+    const floorY = getEffectiveFloorHeight();
+    const rawT = (floorY - _camWorldPos.y) / _rayDir.y;
+    const t = THREE.MathUtils.clamp(rawT, 0.70, 9.5);
+
+    const hitWorldX = _camWorldPos.x + _rayDir.x * t;
+    const hitWorldZ = _camWorldPos.z + _rayDir.z * t;
+
+    const targetX = state.xrActive ? hitWorldX : (observer.east + hitWorldX);
+    const targetY = state.xrActive ? (-hitWorldZ) : (observer.north + (-hitWorldZ));
+
+    state.pose.x += (targetX - state.pose.x) * 0.32;
+    state.pose.y += (targetY - state.pose.y) * 0.32;
+    state.pose.z = floorY;
+    syncPivotFromTopographicPose();
 }
 
 function haversineMeters(lat1, lng1, lat2, lng2) {
@@ -1378,6 +1450,7 @@ function loadGlbIntoPivot(url, options = {}) {
                 const center = box.getCenter(new THREE.Vector3());
                 const size = box.getSize(new THREE.Vector3());
 
+                // Base exacta en Y = 0 para que apoye siempre en el suelo
                 model.position.x = -center.x;
                 model.position.y = -box.min.y;
                 model.position.z = -center.z;
@@ -1433,8 +1506,8 @@ window.LocusphereEngine = {
         if (typeof scale === 'number') state.pose.scale = Math.min(30, Math.max(0.02, scale));
         syncPivotFromTopographicPose();
     },
-    recenterInFrontOfCamera(distance = 2.6, heightOffset = -1.15) {
-        placeInFrontOfCamera(distance, heightOffset, true);
+    recenterInFrontOfCamera(distance = 2.4) {
+        placeOnFloorInFrontOfCamera(distance, true);
     },
     setOpticalSeeThroughMode(enabled) {
         document.body.classList.toggle('optical-see-through', Boolean(enabled));
@@ -1455,7 +1528,8 @@ window.LocusphereEngine = {
 };
 
 /* ==========================================
-   CONTROLADOR MULTITÁCTIL (COMPATIBLE DOM-OVERLAY)
+   CONTROLADOR MULTITÁCTIL SOBRE EL SUELO
+   (1 dedo: deslizar en el suelo · 2 dedos: escala y giro, SIN elevación)
    ========================================== */
 
 function isAdjustingMode() {
@@ -1477,7 +1551,7 @@ function isInteractiveUiTarget(target) {
 }
 
 function getDistanceFromActiveCameraToModel() {
-    if (!anchorPivot) return 2.5;
+    if (!anchorPivot) return 2.4;
     const activeCam = getActiveCameraObject();
     activeCam.getWorldPosition(_camWorldPos);
     return anchorPivot.position.distanceTo(_camWorldPos);
@@ -1496,9 +1570,7 @@ function initTactileGestures() {
         const dy = pts[1].y - pts[0].y;
         return {
             dist: Math.hypot(dx, dy),
-            angle: Math.atan2(dy, dx),
-            midX: (pts[0].x + pts[1].x) * 0.5,
-            midY: (pts[0].y + pts[1].y) * 0.5
+            angle: Math.atan2(dy, dx)
         };
     };
 
@@ -1515,6 +1587,7 @@ function initTactileGestures() {
         if (activePointers.size >= 2) {
             twoFingerState = computeTwoFingerMetrics();
             if (isAdjusting) {
+                state.floorAimLocked = true;
                 triggerScalingDimensions(0);
             }
         } else if (isAdjusting && activePointers.size === 1) {
@@ -1553,7 +1626,9 @@ function initTactileGestures() {
             return;
         }
 
+        // 2 DEDOS: Exclusivamente Escala + Giro sobre el suelo (elevación anulada)
         if (activePointers.size >= 2) {
+            state.floorAimLocked = true;
             const current = computeTwoFingerMetrics();
             if (!current || !twoFingerState) {
                 twoFingerState = current;
@@ -1566,7 +1641,6 @@ function initTactileGestures() {
 
             let dScale = 1;
             let dAzimutDeg = 0;
-            let dz = 0;
 
             const distDelta = current.dist - twoFingerState.dist;
             if (twoFingerState.dist > 14 && Math.abs(distDelta) > 1.5) {
@@ -1583,27 +1657,19 @@ function initTactileGestures() {
                 twoFingerState.angle = current.angle;
             }
 
-            const midDy = current.midY - twoFingerState.midY;
-            const midDx = current.midX - twoFingerState.midX;
-            if (Math.abs(midDy) > 1.5 && Math.abs(midDy) >= Math.abs(midDx) * 0.75) {
-                const distToModel = Math.max(0.8, getDistanceFromActiveCameraToModel());
-                const zSpeed = distToModel * 0.0021;
-                dz = -midDy * zSpeed;
-                twoFingerState.midY = current.midY;
-                twoFingerState.midX = current.midX;
-            } else {
-                twoFingerState.midY = current.midY;
-                twoFingerState.midX = current.midX;
-            }
-
-            if (dScale !== 1 || dAzimutDeg !== 0 || dz !== 0) {
+            if (dScale !== 1 || dAzimutDeg !== 0) {
                 window.LocusphereEngine.applyDeltaTransform({
-                    dz,
+                    dz: 0,
                     dAzimut: dAzimutDeg,
                     scaleFactor: dScale
                 });
             }
             return;
+        }
+
+        // 1 DEDO: Deslizar el círculo y el objeto por el plano del suelo
+        if (Math.hypot(dxPx, dyPx) > 1.5) {
+            state.floorAimLocked = true;
         }
 
         const dist = Math.max(0.7, getDistanceFromActiveCameraToModel());
@@ -1615,7 +1681,8 @@ function initTactileGestures() {
 
         window.LocusphereEngine.applyDeltaTransform({
             dx: right.x * side + forward.x * depth,
-            dy: (-right.z) * side + (-forward.z) * depth
+            dy: (-right.z) * side + (-forward.z) * depth,
+            dz: 0
         });
     });
 
@@ -1646,6 +1713,7 @@ function initTactileGestures() {
             state.manualWalkOffset.north += (-forward.z) * step;
             syncPivotFromTopographicPose();
         } else {
+            state.floorAimLocked = true;
             triggerScalingDimensions(850);
             const factor = e.deltaY < 0 ? 1.07 : 0.93;
             window.LocusphereEngine.applyDeltaTransform({ scaleFactor: factor });
@@ -1794,19 +1862,15 @@ function installZeroFrictionRecovery() {
     const video = document.getElementById('bg-camera');
 
     const handleUserGestureRecovery = async (e) => {
-        // Si el usuario tocó directamente el botón de apagar/encender 6DOF, dejamos que su handler actúe
         if (e?.target instanceof Element && e.target.closest('#btnEnterXr')) {
             return;
         }
 
-        // 1. Si el dispositivo soporta 6DOF y no fue desactivado manualmente por el usuario,
-        // cualquier toque en la pantalla reanuda el 6DOF con cero fricción.
         if (state.xrSupported && !state.xrActive && !state.userDisabledXr && state.xrInterruptedBySystem) {
             const resumed = await enterWebXRSession(true);
             if (resumed) return;
         }
 
-        // 2. En modo cámara respaldo (sin WebXR o con 6DOF apagado por excepción), asegurar vídeo activo
         if (!state.xrActive) {
             if (state.cameraStream) {
                 const live = state.cameraStream.active &&
@@ -1836,7 +1900,6 @@ function installZeroFrictionRecovery() {
                 if (!state.xrSupported || state.userDisabledXr) {
                     await startCameraStream(true);
                 } else {
-                    // Garantizamos fondo limpio mientras espera el toque para 6DOF
                     document.getElementById('cameraFallback')?.classList.remove('hidden');
                 }
             }
@@ -1849,7 +1912,6 @@ async function initCameraAndSensors() {
     installZeroFrictionRecovery();
 
     if (state.xrSupported && !state.userDisabledXr) {
-        // En dispositivos con WebXR, 6DOF es el modo natural por defecto
         state.xrInterruptedBySystem = true;
         updateXrResumePromptUI();
         await startCameraStream();
@@ -1963,12 +2025,33 @@ function updateXrPhysicalOrientation() {
 }
 
 function animate() {
-    renderer.setAnimationLoop(() => {
+    renderer.setAnimationLoop((timestamp, frame) => {
         if (state.xrActive) {
             updateXrPhysicalOrientation();
-        } else if (state.hasGyroData) {
-            camera.quaternion.slerp(targetCameraQuat, 0.35);
+
+            if (isAdjustingMode() && !state.floorAimLocked) {
+                if (!xrHitTestRequested && state.xrSession && typeof state.xrSession.requestHitTestSource === 'function') {
+                    xrHitTestRequested = true;
+                    state.xrSession.requestReferenceSpace('viewer').then((viewerSpace) => {
+                        if (!state.xrSession) return null;
+                        return state.xrSession.requestHitTestSource({ space: viewerSpace });
+                    }).then((source) => {
+                        if (source && state.xrActive) {
+                            xrHitTestSource = source;
+                        }
+                    }).catch(() => {});
+                }
+                updateAutoFloorPlacement(frame);
+            }
+        } else {
+            if (state.hasGyroData) {
+                camera.quaternion.slerp(targetCameraQuat, 0.35);
+            }
+            if (isAdjustingMode() && !state.floorAimLocked) {
+                updateAutoFloorPlacement(null);
+            }
         }
+
         renderer.render(scene, camera);
         updateDimensionOverlay();
     });
@@ -2246,6 +2329,7 @@ function populateAnchorCardUI(anchor, isLocalDraft = false) {
 function enterAdjustmentMode(mode) {
     state.mode = mode;
     state.supportLocked = false;
+    state.floorAimLocked = false;
     syncHeaderLayoutState();
     closeRatingPickerDrawer();
     hideDimensionsImmediately();
@@ -2261,11 +2345,7 @@ function enterAdjustmentMode(mode) {
     const hintEl = document.getElementById('hudHintText');
     const confirmBtn = document.getElementById('btnConfirmPlace');
 
-    if (mode === 'placing_support') {
-        supportBanner?.classList.remove('hidden');
-    } else {
-        supportBanner?.classList.add('hidden');
-    }
+    supportBanner?.classList.remove('hidden');
 
     if (confirmBtn) confirmBtn.textContent = I18N[state.lang].anchor_btn;
     if (hintEl) hintEl.textContent = I18N[state.lang].hud_hint;
@@ -2273,6 +2353,7 @@ function enterAdjustmentMode(mode) {
 
 function lockSupportAndEnterWalkMode(announce = true) {
     state.supportLocked = true;
+    state.floorAimLocked = true;
     state.needsRelocalization = false;
     state.mode = 'viewing';
     syncHeaderLayoutState();
@@ -2319,6 +2400,7 @@ function exitAdjustmentMode() {
     } else {
         state.mode = 'idle';
         state.supportLocked = false;
+        state.floorAimLocked = false;
         syncHeaderLayoutState();
     }
 }
@@ -2364,7 +2446,7 @@ async function handleGlbSelection(file) {
     state.manualWalkOffset = { east: 0, north: 0, up: 0 };
     state.pose.scale = 1.0;
 
-    placeInFrontOfCamera(2.6, -1.15, false);
+    placeOnFloorInFrontOfCamera(2.4, false);
 
     try {
         await loadGlbIntoPivot(state.pendingBlobUrl, {
@@ -2575,8 +2657,8 @@ async function openAnchorInScene(anchor, distanceMeters = null, options = {}) {
             const observer = getObserverTopographicOffset();
             window.LocusphereEngine.setAbsoluteTransform({
                 x: observer.east + (anchor.pos_x ?? 0),
-                y: observer.north + (anchor.pos_y ?? 2.5),
-                z: observer.up + (anchor.pos_z ?? -1.15),
+                y: observer.north + (anchor.pos_y ?? 2.4),
+                z: observer.up + (anchor.pos_z ?? -DEFAULT_FLOOR_DROP_METERS),
                 azimut: anchor.azimut ?? 0,
                 scale: anchor.escala || 1.0
             });
@@ -2584,7 +2666,7 @@ async function openAnchorInScene(anchor, distanceMeters = null, options = {}) {
             state.pose.scale = isInSitu
                 ? (anchor.escala || 1.0)
                 : Math.max(0.12, (anchor.escala || 1.0) * 0.45);
-            placeInFrontOfCamera(2.8, -1.15, true);
+            placeOnFloorInFrontOfCamera(2.6, true);
         }
     }
 
@@ -2784,7 +2866,6 @@ function bindUIEvents() {
         document.getElementById('arCompatBanner')?.classList.add('hidden');
     });
 
-    // Interruptor manual por excepción para apagar/encender 6DOF
     on('btnEnterXr', 'click', async () => {
         if (state.xrActive) {
             state.userDisabledXr = true;
@@ -2894,6 +2975,7 @@ function bindUIEvents() {
         }
         state.mode = 'idle';
         state.supportLocked = false;
+        state.floorAimLocked = false;
         state.worldOriginGps = null;
         state.userLocalOffset = { east: 0, north: 0, up: 0 };
         state.manualWalkOffset = { east: 0, north: 0, up: 0 };

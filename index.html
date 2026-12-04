@@ -11,7 +11,7 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Lora:ital,wght@0,400;0,500;1,400&family=Playfair+Display:wght@400;500;600;700&display=swap" rel="stylesheet">
 
-    <link rel="stylesheet" href="styles.css?v=33">
+    <link rel="stylesheet" href="styles.css?v=34">
 
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 
@@ -66,10 +66,10 @@
                 <span data-i18n="resume_6dof_prompt">Toca la pantalla para continuar en 6DOF</span>
             </button>
 
-            <!-- Guía discreta al situar punto de apoyo -->
+            <!-- Guía discreta al situar punto de apoyo en el suelo -->
             <div id="supportReticleBadge" class="support-reticle-badge hidden" aria-live="polite">
                 <span class="support-pulse-dot" aria-hidden="true"></span>
-                <span id="supportReticleText" data-i18n="support_banner">Encaja y pulsa Anclar</span>
+                <span id="supportReticleText" data-i18n="support_banner">Apunta al suelo y pulsa Anclar</span>
             </div>
 
             <!-- Aviso editorial discreto si el dispositivo/navegador no dispone de WebXR / ARCore -->
@@ -154,9 +154,9 @@
                     <input type="file" id="glbInput" accept=".glb,model/gltf-binary" hidden>
                 </div>
 
-                <!-- Barra gestual durante el ajuste -->
+                <!-- Barra gestual durante el ajuste en el suelo -->
                 <section id="tactileHud" class="tactile-hud hidden">
-                    <p id="hudHintText" class="hud-hint" data-i18n="hud_hint">1 dedo: situar · 2 dedos: escala, giro y altura</p>
+                    <p id="hudHintText" class="hud-hint" data-i18n="hud_hint">Mueve el móvil o 1 dedo en suelo · 2 dedos: escala y giro</p>
                     <div class="hud-confirm-row two-cols" id="hudConfirmRow">
                         <button id="btnCancelAdjust" class="hud-secondary-btn" type="button" data-i18n="cancel">Cancelar</button>
                         <button id="btnConfirmPlace" class="hud-primary-btn" type="button" data-i18n="anchor_btn">Anclar</button>
@@ -279,6 +279,6 @@
         </div>
     </div>
 
-    <script type="module" src="app.js?v=33"></script>
+    <script type="module" src="app.js?v=34"></script>
 </body>
 </html>
