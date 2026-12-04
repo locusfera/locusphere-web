@@ -223,7 +223,7 @@ const SOUL_PALETTE = {
         edgeHex: 0x132E36,
         emissiveHex: 0x1D3B44,
         ringHex: 0x2F6F78,
-        dimLineHex: 0x7AD0DC
+        dimLineHex: 0x9CE7F0
     },
     vision: {
         coreHex: 0xF9EED8,
@@ -231,7 +231,7 @@ const SOUL_PALETTE = {
         edgeHex: 0x3D2D10,
         emissiveHex: 0x3A2C12,
         ringHex: 0xC98821,
-        dimLineHex: 0xF4C46A
+        dimLineHex: 0xFBE094
     },
     comercial: {
         coreHex: 0xF9DDD7,
@@ -239,7 +239,7 @@ const SOUL_PALETTE = {
         edgeHex: 0x4A1B14,
         emissiveHex: 0x421A13,
         ringHex: 0xD95B49,
-        dimLineHex: 0xF8A193
+        dimLineHex: 0xFFB7AB
     }
 };
 
@@ -448,6 +448,15 @@ function buildFineDarkEdgeGroup(geometry, colorHex, opacity) {
     return group;
 }
 
+/* ==========================================
+   RETÍCULA DE SUELO (DESVANECE TRAS ANCLAR)
+   ========================================== */
+
+let groundCircleRig = null;
+let groundCircleFadeTimer = null;
+let groundCircleTargetAlpha = 1;
+let groundCircleFadeProgress = 1;
+
 function buildGroundAnchorCircle(radius = 1.25, category = 'vision') {
     const pal = SOUL_PALETTE[category] || SOUL_PALETTE.vision;
     const group = new THREE.Group();
@@ -466,6 +475,7 @@ function buildGroundAnchorCircle(radius = 1.25, category = 'vision') {
     const outerRing = new THREE.Mesh(ringGeo, ringMat);
     outerRing.position.y = 0.008;
     outerRing.userData.isGroundCircle = true;
+    outerRing.userData.maxOpacity = 0.90;
     group.add(outerRing);
 
     const innerRingGeo = new THREE.RingGeometry(radius * 0.32, radius * 0.35, 48);
@@ -481,6 +491,7 @@ function buildGroundAnchorCircle(radius = 1.25, category = 'vision') {
     const innerRing = new THREE.Mesh(innerRingGeo, innerRingMat);
     innerRing.position.y = 0.009;
     innerRing.userData.isGroundCircle = true;
+    innerRing.userData.maxOpacity = 0.78;
     group.add(innerRing);
 
     const discGeo = new THREE.CircleGeometry(radius * 0.94, 72);
@@ -496,6 +507,7 @@ function buildGroundAnchorCircle(radius = 1.25, category = 'vision') {
     const innerDisc = new THREE.Mesh(discGeo, discMat);
     innerDisc.position.y = 0.005;
     innerDisc.userData.isGroundCircle = true;
+    innerDisc.userData.maxOpacity = 0.16;
     group.add(innerDisc);
 
     const crossPts = [
@@ -514,9 +526,53 @@ function buildGroundAnchorCircle(radius = 1.25, category = 'vision') {
     });
     const cross = new THREE.LineSegments(crossGeo, crossMat);
     cross.userData.isGroundCircle = true;
+    cross.userData.maxOpacity = 0.88;
     group.add(cross);
 
     return group;
+}
+
+function showGroundCircleImmediately() {
+    clearTimeout(groundCircleFadeTimer);
+    groundCircleTargetAlpha = 1;
+    groundCircleFadeProgress = 1;
+
+    if (!groundCircleRig) return;
+    groundCircleRig.visible = true;
+    groundCircleRig.traverse((obj) => {
+        if (obj.userData?.isGroundCircle && obj.material) {
+            obj.material.opacity = obj.userData.maxOpacity ?? 0.85;
+        }
+    });
+}
+
+function scheduleGroundCircleFadeOut(delayMs = 1800) {
+    clearTimeout(groundCircleFadeTimer);
+    groundCircleFadeTimer = setTimeout(() => {
+        groundCircleTargetAlpha = 0;
+    }, delayMs);
+}
+
+function updateGroundCircleOverlay() {
+    if (!currentModelWrapper || !groundCircleRig) return;
+
+    groundCircleFadeProgress += (groundCircleTargetAlpha - groundCircleFadeProgress) * 0.075;
+    if (Math.abs(groundCircleTargetAlpha - groundCircleFadeProgress) < 0.005) {
+        groundCircleFadeProgress = groundCircleTargetAlpha;
+    }
+
+    if (groundCircleFadeProgress <= 0.005 && groundCircleTargetAlpha === 0) {
+        if (groundCircleRig.visible) groundCircleRig.visible = false;
+        return;
+    }
+
+    groundCircleRig.visible = true;
+    groundCircleRig.traverse((obj) => {
+        if (obj.userData?.isGroundCircle && obj.material) {
+            const maxOp = obj.userData.maxOpacity ?? 0.85;
+            obj.material.opacity = maxOp * groundCircleFadeProgress;
+        }
+    });
 }
 
 /* ==========================================
@@ -585,7 +641,7 @@ function buildDimensionRig(size, category = 'vision') {
     const mainLines = new THREE.LineSegments(mainGeo, mainMat);
     mainLines.userData.isDimensionRig = true;
     mainLines.userData.isDimMain = true;
-    mainLines.userData.maxOpacity = 0.88;
+    mainLines.userData.maxOpacity = 0.94;
     mainLines.renderOrder = 4;
     group.add(mainLines);
 
@@ -615,7 +671,7 @@ function buildDimensionRig(size, category = 'vision') {
     const witnessLines = new THREE.LineSegments(witnessGeo, witnessMat);
     witnessLines.userData.isDimensionRig = true;
     witnessLines.userData.isDimWitness = true;
-    witnessLines.userData.maxOpacity = 0.34;
+    witnessLines.userData.maxOpacity = 0.38;
     witnessLines.renderOrder = 3;
     group.add(witnessLines);
 
@@ -735,7 +791,7 @@ function updateDimensionOverlay() {
     dimensionRig.visible = true;
     dimensionRig.traverse((obj) => {
         if (obj.userData?.isDimensionRig && obj.material) {
-            const maxOp = obj.userData.maxOpacity ?? 0.85;
+            const maxOp = obj.userData.maxOpacity ?? 0.92;
             obj.material.opacity = maxOp * dimensionFadeProgress;
         }
     });
@@ -912,6 +968,7 @@ function disposeObject3D(root) {
 }
 
 function clearPivotModels() {
+    clearTimeout(groundCircleFadeTimer);
     hideDimensionsImmediately();
     if (!anchorPivot) return;
     for (let i = anchorPivot.children.length - 1; i >= 0; i--) {
@@ -920,6 +977,7 @@ function clearPivotModels() {
         disposeObject3D(child);
     }
     currentModelWrapper = null;
+    groundCircleRig = null;
     dimensionRig = null;
 }
 
@@ -1193,6 +1251,7 @@ async function enterWebXRSession(silentIfUnsupported = true) {
                 enterAdjustmentMode('placing_support');
             } else {
                 state.floorAimLocked = false;
+                showGroundCircleImmediately();
             }
             showStatus(I18N[state.lang].status_6dof_relocalized);
         } else {
@@ -1324,7 +1383,6 @@ function updateAutoFloorPlacement(xrFrame) {
     activeCam.getWorldPosition(_camWorldPos);
     activeCam.getWorldDirection(_rayDir);
 
-    // Solo proyectamos al suelo cuando el móvil apunta hacia abajo (al menos ~3.5 grados)
     if (_rayDir.y >= -0.06) return;
 
     const observer = getObserverTopographicOffset();
@@ -1462,8 +1520,9 @@ function loadGlbIntoPivot(url, options = {}) {
 
                 const maxSpan = Math.max(size.x, size.z, 0.8);
                 const maxDim = Math.max(size.x, size.y, size.z, 0.001);
-                const groundCircle = buildGroundAnchorCircle(Math.max(0.75, maxSpan * 0.62), category);
-                wrapper.add(groundCircle);
+                groundCircleRig = buildGroundAnchorCircle(Math.max(0.75, maxSpan * 0.62), category);
+                wrapper.add(groundCircleRig);
+                showGroundCircleImmediately();
 
                 dimensionRig = buildDimensionRig(size, category);
                 dimensionRig.visible = false;
@@ -2053,6 +2112,7 @@ function animate() {
         }
 
         renderer.render(scene, camera);
+        updateGroundCircleOverlay();
         updateDimensionOverlay();
     });
 }
@@ -2333,6 +2393,7 @@ function enterAdjustmentMode(mode) {
     syncHeaderLayoutState();
     closeRatingPickerDrawer();
     hideDimensionsImmediately();
+    showGroundCircleImmediately();
 
     const activeCat = state.activeAnchor?.categoria || state.localDraftAnchor?.categoria || state.selectedCategory || 'vision';
     updateDimensionCategory(activeCat);
@@ -2358,6 +2419,7 @@ function lockSupportAndEnterWalkMode(announce = true) {
     state.mode = 'viewing';
     syncHeaderLayoutState();
     hideDimensionsImmediately();
+    scheduleGroundCircleFadeOut(1800);
 
     establishWalkOrigin(state.gps.lat, state.gps.lng, state.gps.alt);
     syncPivotFromTopographicPose();

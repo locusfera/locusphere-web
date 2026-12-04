@@ -133,44 +133,44 @@ body.optical-see-through .camera-fallback {
     box-shadow: none;
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
-    color: #F4C46A;
+    color: #FBE094;
     font-family: var(--font-mono);
-    font-size: 0.78rem;
-    font-weight: 400;
+    font-size: 0.82rem;
+    font-weight: 500;
     line-height: 1.1;
-    letter-spacing: 0.03em;
+    letter-spacing: 0.035em;
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
     text-shadow:
-        0 1px 3px rgba(10, 16, 24, 0.90),
-        0 0 10px rgba(10, 16, 24, 0.65),
-        0 0 18px rgba(232, 168, 56, 0.32);
+        0 1px 2px rgba(8, 14, 22, 0.98),
+        0 0 8px rgba(8, 14, 22, 0.88),
+        0 0 18px rgba(232, 168, 56, 0.42);
     will-change: transform, opacity;
     transition: opacity 0.22s ease, color 0.22s ease;
 }
 
 .dim-pill[data-category="memoria"] {
-    color: #82D4DE;
+    color: #9CE7F0;
     text-shadow:
-        0 1px 3px rgba(10, 16, 24, 0.90),
-        0 0 10px rgba(10, 16, 24, 0.65),
-        0 0 18px rgba(79, 163, 174, 0.34);
+        0 1px 2px rgba(8, 14, 22, 0.98),
+        0 0 8px rgba(8, 14, 22, 0.88),
+        0 0 18px rgba(79, 163, 174, 0.44);
 }
 
 .dim-pill[data-category="vision"] {
-    color: #F4C46A;
+    color: #FBE094;
     text-shadow:
-        0 1px 3px rgba(10, 16, 24, 0.90),
-        0 0 10px rgba(10, 16, 24, 0.65),
-        0 0 18px rgba(232, 168, 56, 0.34);
+        0 1px 2px rgba(8, 14, 22, 0.98),
+        0 0 8px rgba(8, 14, 22, 0.88),
+        0 0 18px rgba(232, 168, 56, 0.44);
 }
 
 .dim-pill[data-category="comercial"] {
-    color: #F8A193;
+    color: #FFB7AB;
     text-shadow:
-        0 1px 3px rgba(10, 16, 24, 0.90),
-        0 0 10px rgba(10, 16, 24, 0.65),
-        0 0 18px rgba(242, 122, 104, 0.34);
+        0 1px 2px rgba(8, 14, 22, 0.98),
+        0 0 8px rgba(8, 14, 22, 0.88),
+        0 0 18px rgba(242, 122, 104, 0.44);
 }
 
 body.immersive-landscape .dimension-labels-layer {
