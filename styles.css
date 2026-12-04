@@ -105,6 +105,82 @@ body.optical-see-through .camera-fallback {
 }
 
 /* ===========================
+   COTAS ARQUITECTÓNICAS EN PANTALLA
+   =========================== */
+
+.dimension-labels-layer {
+    position: fixed;
+    inset: 0;
+    z-index: 8;
+    pointer-events: none;
+    overflow: hidden;
+}
+
+.dim-pill {
+    position: absolute;
+    top: 0;
+    left: 0;
+    transform: translate3d(-9999px, -9999px, 0);
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 8px;
+    border-radius: 999px;
+    background: rgba(15, 23, 32, 0.80);
+    color: #F4F8FC;
+    font-family: var(--font-mono);
+    font-size: 0.72rem;
+    font-weight: 500;
+    line-height: 1.15;
+    letter-spacing: 0.01em;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    border: 1px solid rgba(212, 148, 42, 0.58);
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.30);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    will-change: transform, opacity;
+    transition: opacity 0.14s ease, border-color 0.2s ease;
+}
+
+.dim-pill::before {
+    content: "";
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: var(--accent-vision);
+    flex-shrink: 0;
+}
+
+.dim-pill[data-category="memoria"] {
+    border-color: rgba(79, 163, 174, 0.62);
+}
+
+.dim-pill[data-category="memoria"]::before {
+    background: #5EB5C0;
+}
+
+.dim-pill[data-category="vision"] {
+    border-color: rgba(232, 168, 56, 0.62);
+}
+
+.dim-pill[data-category="vision"]::before {
+    background: #E8A838;
+}
+
+.dim-pill[data-category="comercial"] {
+    border-color: rgba(242, 122, 104, 0.64);
+}
+
+.dim-pill[data-category="comercial"]::before {
+    background: #F27A68;
+}
+
+body.immersive-landscape .dimension-labels-layer {
+    display: none !important;
+}
+
+/* ===========================
    WEBXR 6DOF & DOM-OVERLAY
    =========================== */
 
@@ -329,7 +405,8 @@ body.immersive-landscape .ar-compat-banner {
     #anchorCard,
     #fabContainer,
     #btnEnterXr,
-    .ar-compat-banner {
+    .ar-compat-banner,
+    .dimension-labels-layer {
         display: none !important;
     }
 
@@ -1398,7 +1475,8 @@ body.immersive-landscape .ar-compat-banner {
     .masthead-rule,
     .anchor-card,
     .editorial-sheet,
-    .ar-compat-banner {
+    .ar-compat-banner,
+    .dim-pill {
         animation: none !important;
         transition: none !important;
     }

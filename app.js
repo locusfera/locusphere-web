@@ -211,21 +211,24 @@ const SOUL_PALETTE = {
         solidHex: 0x89B6C0,
         edgeHex: 0x132E36,
         emissiveHex: 0x1D3B44,
-        ringHex: 0x2F6F78
+        ringHex: 0x2F6F78,
+        dimLineHex: 0x4FA3AE
     },
     vision: {
         coreHex: 0xF9EED8,
         solidHex: 0xD8B474,
         edgeHex: 0x3D2D10,
         emissiveHex: 0x3A2C12,
-        ringHex: 0xC98821
+        ringHex: 0xC98821,
+        dimLineHex: 0xE8A838
     },
     comercial: {
         coreHex: 0xF9DDD7,
         solidHex: 0xDC8B7E,
         edgeHex: 0x4A1B14,
         emissiveHex: 0x421A13,
-        ringHex: 0xD95B49
+        ringHex: 0xD95B49,
+        dimLineHex: 0xF27A68
     }
 };
 
@@ -503,6 +506,219 @@ function buildGroundAnchorCircle(radius = 1.25, category = 'vision') {
     return group;
 }
 
+/* ==========================================
+   COTAS ARQUITECTÓNICAS EN METROS (3D + HUD)
+   ========================================== */
+
+let dimensionRig = null;
+const _dimWorldPt = new THREE.Vector3();
+const _dimProjPt = new THREE.Vector3();
+
+function buildDimensionRig(size, category = 'vision') {
+    const pal = SOUL_PALETTE[category] || SOUL_PALETTE.vision;
+    const group = new THREE.Group();
+    group.userData.isDimensionRig = true;
+
+    const halfX = Math.max(0.02, size.x * 0.5);
+    const halfZ = Math.max(0.02, size.z * 0.5);
+    const heightY = Math.max(0.02, size.y);
+
+    const pad = Math.max(0.14, Math.min(0.36, Math.max(size.x, size.z) * 0.12));
+    const tick = Math.max(0.045, Math.min(0.13, pad * 0.42));
+    const yGround = 0.018;
+
+    const zFront = halfZ + pad;
+    const xRight = halfX + pad;
+
+    const mainPts = [
+        // Cota Ancho (X) en borde frontal derecho/izquierdo
+        new THREE.Vector3(-halfX, yGround, zFront),
+        new THREE.Vector3(halfX, yGround, zFront),
+        // Topes de Ancho
+        new THREE.Vector3(-halfX, yGround, zFront - tick),
+        new THREE.Vector3(-halfX, yGround, zFront + tick),
+        new THREE.Vector3(halfX, yGround, zFront - tick),
+        new THREE.Vector3(halfX, yGround, zFront + tick),
+
+        // Cota Fondo (Z) en borde lateral derecho
+        new THREE.Vector3(xRight, yGround, -halfZ),
+        new THREE.Vector3(xRight, yGround, halfZ),
+        // Topes de Fondo
+        new THREE.Vector3(xRight - tick, yGround, -halfZ),
+        new THREE.Vector3(xRight + tick, yGround, -halfZ),
+        new THREE.Vector3(xRight - tick, yGround, halfZ),
+        new THREE.Vector3(xRight + tick, yGround, halfZ),
+
+        // Cota Alto (Y) vertical en esquina frontal derecha
+        new THREE.Vector3(xRight, yGround, zFront),
+        new THREE.Vector3(xRight, heightY, zFront),
+        // Topes de Alto
+        new THREE.Vector3(xRight - tick * 0.85, yGround, zFront),
+        new THREE.Vector3(xRight + tick * 0.85, yGround, zFront),
+        new THREE.Vector3(xRight - tick * 0.85, heightY, zFront),
+        new THREE.Vector3(xRight + tick * 0.85, heightY, zFront)
+    ];
+
+    const mainGeo = new THREE.BufferGeometry().setFromPoints(mainPts);
+    const mainMat = new THREE.LineBasicMaterial({
+        color: pal.dimLineHex,
+        transparent: true,
+        opacity: 0.92,
+        depthTest: true,
+        depthWrite: false
+    });
+    const mainLines = new THREE.LineSegments(mainGeo, mainMat);
+    mainLines.userData.isDimensionRig = true;
+    mainLines.userData.isDimMain = true;
+    mainLines.renderOrder = 4;
+    group.add(mainLines);
+
+    // Líneas testigo sutiles hacia las esquinas de la envolvente
+    const witnessPts = [
+        new THREE.Vector3(-halfX, yGround, halfZ),
+        new THREE.Vector3(-halfX, yGround, zFront),
+        new THREE.Vector3(halfX, yGround, halfZ),
+        new THREE.Vector3(halfX, yGround, zFront),
+
+        new THREE.Vector3(halfX, yGround, -halfZ),
+        new THREE.Vector3(xRight, yGround, -halfZ),
+        new THREE.Vector3(halfX, yGround, halfZ),
+        new THREE.Vector3(xRight, yGround, halfZ),
+
+        new THREE.Vector3(halfX, heightY, halfZ),
+        new THREE.Vector3(xRight, heightY, zFront)
+    ];
+
+    const witnessGeo = new THREE.BufferGeometry().setFromPoints(witnessPts);
+    const witnessMat = new THREE.LineBasicMaterial({
+        color: pal.dimLineHex,
+        transparent: true,
+        opacity: 0.36,
+        depthTest: true,
+        depthWrite: false
+    });
+    const witnessLines = new THREE.LineSegments(witnessGeo, witnessMat);
+    witnessLines.userData.isDimensionRig = true;
+    witnessLines.userData.isDimWitness = true;
+    witnessLines.renderOrder = 3;
+    group.add(witnessLines);
+
+    group.userData.baseSize = { x: size.x, y: size.y, z: size.z };
+    group.userData.anchorsLocal = {
+        w: new THREE.Vector3(0, yGround + 0.02, zFront),
+        d: new THREE.Vector3(xRight, yGround + 0.02, 0),
+        h: new THREE.Vector3(xRight, heightY * 0.5, zFront)
+    };
+
+    return group;
+}
+
+function updateDimensionCategory(category) {
+    const resolved = SOUL_PALETTE[category] ? category : 'vision';
+    const pal = SOUL_PALETTE[resolved];
+
+    if (dimensionRig) {
+        dimensionRig.traverse((obj) => {
+            if (obj.userData?.isDimensionRig && obj.material?.color) {
+                obj.material.color.setHex(pal.dimLineHex);
+            }
+        });
+    }
+
+    ['dimBadgeW', 'dimBadgeD', 'dimBadgeH'].forEach((id) => {
+        const el = document.getElementById(id);
+        if (el) el.dataset.category = resolved;
+    });
+}
+
+function formatDimensionMeters(meters) {
+    if (!Number.isFinite(meters) || meters < 0) return '0.00 m';
+    if (meters < 10) return `${meters.toFixed(2)} m`;
+    if (meters < 100) return `${meters.toFixed(1)} m`;
+    return `${Math.round(meters)} m`;
+}
+
+function shouldShowDimensions() {
+    if (!currentModelWrapper || !dimensionRig || state.isLandscapeImmersive) return false;
+    const classifyOpenWithDraft = Boolean(
+        state.pendingFile &&
+        !document.getElementById('classifyModal')?.classList.contains('hidden')
+    );
+    return isAdjustingMode() || classifyOpenWithDraft;
+}
+
+function updateDimensionOverlay() {
+    const layer = document.getElementById('dimensionLabelsLayer');
+    if (!layer) return;
+
+    const visible = shouldShowDimensions();
+    if (!visible) {
+        if (dimensionRig) dimensionRig.visible = false;
+        layer.classList.add('hidden');
+        return;
+    }
+
+    dimensionRig.visible = true;
+    layer.classList.remove('hidden');
+
+    const baseSize = dimensionRig.userData.baseSize;
+    const anchorsLocal = dimensionRig.userData.anchorsLocal;
+    if (!baseSize || !anchorsLocal) return;
+
+    const s = state.pose.scale || 1;
+    const items = [
+        {
+            el: document.getElementById('dimBadgeW'),
+            localPt: anchorsLocal.w,
+            label: `↔ ${formatDimensionMeters(baseSize.x * s)}`
+        },
+        {
+            el: document.getElementById('dimBadgeD'),
+            localPt: anchorsLocal.d,
+            label: `⤢ ${formatDimensionMeters(baseSize.z * s)}`
+        },
+        {
+            el: document.getElementById('dimBadgeH'),
+            localPt: anchorsLocal.h,
+            label: `↕ ${formatDimensionMeters(baseSize.y * s)}`
+        }
+    ];
+
+    anchorPivot.updateMatrixWorld(true);
+    const activeCam = getActiveCameraObject();
+    const projCam = (activeCam.isArrayCamera && activeCam.cameras?.length > 0)
+        ? activeCam.cameras[0]
+        : activeCam;
+
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+
+    items.forEach(({ el, localPt, label }) => {
+        if (!el) return;
+        if (el.textContent !== label) {
+            el.textContent = label;
+        }
+
+        _dimWorldPt.copy(localPt);
+        anchorPivot.localToWorld(_dimWorldPt);
+        _dimProjPt.copy(_dimWorldPt).project(projCam);
+
+        const inFront = _dimProjPt.z >= -1 && _dimProjPt.z <= 1;
+        const sx = (_dimProjPt.x * 0.5 + 0.5) * vw;
+        const sy = (-_dimProjPt.y * 0.5 + 0.5) * vh;
+        const onScreen = sx >= -30 && sx <= vw + 30 && sy >= -30 && sy <= vh + 30;
+
+        if (!inFront || !onScreen) {
+            el.style.opacity = '0';
+            el.style.transform = 'translate3d(-9999px, -9999px, 0)';
+            return;
+        }
+
+        el.style.opacity = '1';
+        el.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -50%)`;
+    });
+}
+
 function updateGroundAnchorColor(rootObject, category) {
     if (!rootObject) return;
     const pal = SOUL_PALETTE[category] || SOUL_PALETTE.vision;
@@ -511,6 +727,7 @@ function updateGroundAnchorColor(rootObject, category) {
             obj.material.color.setHex(pal.ringHex);
         }
     });
+    updateDimensionCategory(category);
 }
 
 function applyTranslucentSoulStyle(rootObject, category, anchorOrVital = 1.0, preserveExternalMaterials = false) {
@@ -529,7 +746,7 @@ function applyTranslucentSoulStyle(rootObject, category, anchorOrVital = 1.0, pr
 
     const meshesToProcess = [];
     rootObject.traverse((obj) => {
-        if (obj.isMesh && !obj.userData?.isSoulEdge && !obj.userData?.isGroundCircle) {
+        if (obj.isMesh && !obj.userData?.isSoulEdge && !obj.userData?.isGroundCircle && !obj.userData?.isDimensionRig) {
             meshesToProcess.push(obj);
         }
     });
@@ -616,12 +833,12 @@ function clearPivotModels() {
     if (!anchorPivot) return;
     for (let i = anchorPivot.children.length - 1; i >= 0; i--) {
         const child = anchorPivot.children[i];
-        if (child !== axisGuides) {
-            anchorPivot.remove(child);
-            disposeObject3D(child);
-        }
+        anchorPivot.remove(child);
+        disposeObject3D(child);
     }
     currentModelWrapper = null;
+    dimensionRig = null;
+    document.getElementById('dimensionLabelsLayer')?.classList.add('hidden');
 }
 
 function exportStrippedGlbBlob(object3D) {
@@ -629,7 +846,10 @@ function exportStrippedGlbBlob(object3D) {
         const clone = object3D.clone(true);
         const toRemove = [];
         clone.traverse((child) => {
-            if (child.userData && (child.userData.isSoulEdge || child.userData.isGroundCircle)) {
+            if (
+                child.userData &&
+                (child.userData.isSoulEdge || child.userData.isGroundCircle || child.userData.isDimensionRig)
+            ) {
                 toRemove.push(child);
             }
         });
@@ -671,7 +891,7 @@ function exportStrippedGlbBlob(object3D) {
    MOTOR THREE.JS + WEBXR 6DOF + RESPALDO 3DOF
    ========================================== */
 
-let scene, camera, renderer, anchorPivot, axisGuides, currentModelWrapper = null;
+let scene, camera, renderer, anchorPivot, currentModelWrapper = null;
 const loader = new GLTFLoader();
 const targetCameraQuat = new THREE.Quaternion();
 const _forwardVec = new THREE.Vector3();
@@ -710,10 +930,6 @@ function initThree() {
 
     anchorPivot = new THREE.Group();
     scene.add(anchorPivot);
-
-    axisGuides = buildAxisGuides();
-    axisGuides.visible = false;
-    anchorPivot.add(axisGuides);
 
     handleViewportResize();
 
@@ -860,20 +1076,6 @@ async function exitWebXRSession() {
             await state.xrSession.end();
         } catch (_) {}
     }
-}
-
-function buildAxisGuides() {
-    const group = new THREE.Group();
-    const matX = new THREE.LineBasicMaterial({ color: 0xE86A58, transparent: true, opacity: 0.72 });
-    const matY = new THREE.LineBasicMaterial({ color: 0x3B7A82, transparent: true, opacity: 0.72 });
-    const matZ = new THREE.LineBasicMaterial({ color: 0xD4942A, transparent: true, opacity: 0.78 });
-
-    const lineX = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(-1.8, 0, 0), new THREE.Vector3(1.8, 0, 0)]), matX);
-    const lineY = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, 0, -1.8), new THREE.Vector3(0, 0, 1.8)]), matY);
-    const lineZ = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 2.6, 0)]), matZ);
-
-    group.add(lineX, lineY, lineZ);
-    return group;
 }
 
 function getActiveCameraObject() {
@@ -1057,6 +1259,11 @@ function loadGlbIntoPivot(url, options = {}) {
                 const groundCircle = buildGroundAnchorCircle(Math.max(0.75, maxSpan * 0.62), category);
                 wrapper.add(groundCircle);
 
+                dimensionRig = buildDimensionRig(size, category);
+                dimensionRig.visible = false;
+                wrapper.add(dimensionRig);
+                updateDimensionCategory(category);
+
                 if (autoFitNew && (maxDim < 0.25 || maxDim > 4.2)) {
                     state.pose.scale = Math.min(25, Math.max(0.02, 1.55 / maxDim));
                 }
@@ -1174,10 +1381,8 @@ function initTactileGestures() {
 
         if (activePointers.size >= 2) {
             twoFingerState = computeTwoFingerMetrics();
-            axisGuides.visible = false;
         } else if (isAdjusting && activePointers.size === 1) {
             twoFingerState = null;
-            axisGuides.visible = true;
         }
     });
 
@@ -1278,9 +1483,6 @@ function initTactileGestures() {
         activePointers.delete(e.pointerId);
         if (activePointers.size < 2) {
             twoFingerState = null;
-        }
-        if (activePointers.size === 0) {
-            axisGuides.visible = false;
         }
     };
 
@@ -1581,6 +1783,7 @@ function animate() {
             camera.quaternion.slerp(targetCameraQuat, 0.35);
         }
         renderer.render(scene, camera);
+        updateDimensionOverlay();
     });
 }
 
@@ -1780,7 +1983,10 @@ function populateAnchorCardUI(anchor, isLocalDraft = false) {
     const card = document.getElementById('anchorCard');
     if (!card || !anchor) return;
 
-    card.dataset.category = anchor.categoria || 'vision';
+    const category = anchor.categoria || 'vision';
+    card.dataset.category = category;
+    updateDimensionCategory(category);
+
     const titleEl = document.getElementById('anchorTitle');
     if (titleEl) titleEl.textContent = anchor.titulo || I18N[state.lang].untitled;
 
@@ -1790,11 +1996,11 @@ function populateAnchorCardUI(anchor, isLocalDraft = false) {
         comercial: I18N[state.lang].cat_comercial
     };
     const badgeEl = document.getElementById('anchorCategoryBadge');
-    if (badgeEl) badgeEl.textContent = catLabels[anchor.categoria] || catLabels.vision;
+    if (badgeEl) badgeEl.textContent = catLabels[category] || catLabels.vision;
 
     const countdownEl = document.getElementById('anchorCountdown');
     if (countdownEl) {
-        if (anchor.categoria === 'comercial' && anchor.expira_en) {
+        if (category === 'comercial' && anchor.expira_en) {
             const msLeft = Math.max(0, new Date(anchor.expira_en) - Date.now());
             const daysLeft = Math.ceil(msLeft / (1000 * 60 * 60 * 24));
             countdownEl.textContent = `${daysLeft}d`;
@@ -1855,6 +2061,9 @@ function enterAdjustmentMode(mode) {
     state.supportLocked = false;
     syncHeaderLayoutState();
     closeRatingPickerDrawer();
+
+    const activeCat = state.activeAnchor?.categoria || state.localDraftAnchor?.categoria || state.selectedCategory || 'vision';
+    updateDimensionCategory(activeCat);
 
     document.getElementById('fabContainer')?.classList.add('hidden');
     document.getElementById('anchorCard')?.classList.add('hidden');
@@ -2440,6 +2649,8 @@ function bindUIEvents() {
                 state.localDraftAnchor.categoria = state.selectedCategory;
                 populateAnchorCardUI(state.localDraftAnchor, true);
             }
+
+            updateDimensionCategory(state.selectedCategory);
 
             if (currentModelWrapper) {
                 applyTranslucentSoulStyle(currentModelWrapper, state.selectedCategory, 1.0, false);
