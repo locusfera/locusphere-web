@@ -12,7 +12,7 @@ const supabaseClient = (SUPABASE_URL.startsWith('http') && window.supabase)
 const IN_SITU_RADIUS_METERS = 80;
 const STORAGE_BUCKET = 'obras-3d';
 const VOTED_STORAGE_KEY = 'locusphere_voted_anchors_v2';
-const REPORTED_STORAGE_KEY = 'locusphere_reported_anchors_v2';
+const REPORTED_STORAGE_KEY = 'locusphere_reported_anchors_v3';
 const LANG_STORAGE_KEY = 'locusphere_lang_v1';
 const MIN_VOTES_FOR_FULL_VITALITY = 3;
 const DEFAULT_FLOOR_DROP_METERS = 1.35;
@@ -20,6 +20,12 @@ const CONTACT_EMAIL = 'locusphere@proton.me';
 
 const MAX_HOSTED_RAW_BYTES = 8 * 1024 * 1024;
 const MAX_HOSTED_STRIPPED_BYTES = 3 * 1024 * 1024;
+
+const REASON_COLUMN_MAP = {
+    inappropriate: 'reportes_inappropriate',
+    historical_accuracy: 'reportes_accuracy',
+    copyright_spam: 'reportes_copyright'
+};
 
 const I18N = {
     es: {
@@ -29,6 +35,7 @@ const I18N = {
         anchor_btn: 'Anclar',
         share: 'Compartir',
         cancel: 'Cancelar',
+        done_btn: 'Volver',
         refresh: 'Actualizar',
         copy_email: 'Copiar',
         wake_camera: 'Activar cámara',
@@ -37,8 +44,8 @@ const I18N = {
         rated_btn: 'Valorado',
         rate_prompt: 'Puntuación',
         no_votes_yet: 'Sin votos',
-        report_tooltip: 'Reportar incidencia',
-        report_prompt: 'Reportar incidencia',
+        report_tooltip: 'Avisos de la comunidad',
+        report_prompt: 'Avisos de la comunidad',
         report_reason_inappropriate: 'Contenido inapropiado u ofensivo',
         report_reason_accuracy: 'Ubicación o rigor histórico incorrecto',
         report_reason_copyright: 'Problemas de derechos o spam comercial',
@@ -79,8 +86,11 @@ const I18N = {
         status_email_copied: 'Correo copiado',
         status_voted: 'Valoración guardada',
         status_vote_updated: 'Valoración actualizada',
-        status_reported: 'Incidencia enviada',
-        status_already_reported: 'Ya has enviado un aviso para este lugar',
+        status_reported: 'Aviso registrado',
+        status_report_updated: 'Aviso actualizado',
+        status_report_removed: 'Aviso retirado',
+        status_reclassified_vision: 'Reclasificado a Visión por consenso comunitario',
+        status_hidden_by_community: 'Retirado del radar por consenso comunitario',
         status_file_too_large: 'Archivo demasiado pesado (máx. 8 MB)',
         status_invalid_glb: 'Archivo .glb no válido',
         status_invalid_byos: 'Enlace BYOS debe ser https://.../*.glb',
@@ -101,6 +111,7 @@ const I18N = {
         anchor_btn: 'Anchor',
         share: 'Share',
         cancel: 'Cancel',
+        done_btn: 'Back',
         refresh: 'Refresh',
         copy_email: 'Copy',
         wake_camera: 'Enable camera',
@@ -109,8 +120,8 @@ const I18N = {
         rated_btn: 'Rated',
         rate_prompt: 'Rating',
         no_votes_yet: 'No ratings',
-        report_tooltip: 'Report issue',
-        report_prompt: 'Report issue',
+        report_tooltip: 'Community notices',
+        report_prompt: 'Community notices',
         report_reason_inappropriate: 'Inappropriate or offensive content',
         report_reason_accuracy: 'Incorrect location or historical accuracy',
         report_reason_copyright: 'Copyright issues or commercial spam',
@@ -151,8 +162,11 @@ const I18N = {
         status_email_copied: 'Email copied',
         status_voted: 'Rating saved',
         status_vote_updated: 'Rating updated',
-        status_reported: 'Report sent',
-        status_already_reported: 'You have already reported this place',
+        status_reported: 'Notice recorded',
+        status_report_updated: 'Notice updated',
+        status_report_removed: 'Notice removed',
+        status_reclassified_vision: 'Reclassified to Vision by community consensus',
+        status_hidden_by_community: 'Removed from radar by community consensus',
         status_file_too_large: 'File too large (max 8 MB)',
         status_invalid_glb: 'Invalid .glb file',
         status_invalid_byos: 'BYOS URL must be https://.../*.glb',
@@ -1653,7 +1667,7 @@ function initTactileGestures() {
             return;
         }
 
-        // 2 DEDOS: Exclusivamente Escala + Giro sobre el suelo (elevación anulada)
+        // 2 DEDOS: Exclusivamente Escala + Giro sobre el suelo
         if (activePointers.size >= 2) {
             state.floorAimLocked = true;
             const current = computeTwoFingerMetrics();
@@ -2100,7 +2114,7 @@ function animate() {
 }
 
 /* ==========================================
-   SISTEMA DE VALORACIÓN Y REPORTE EN 1 CLIC
+   SISTEMA DE VALORACIÓN Y CURADURÍA REVERSIBLE
    ========================================== */
 
 function getVotedAnchorsMap() {
@@ -2140,30 +2154,52 @@ function getReportedAnchorsMap() {
         const raw = localStorage.getItem(REPORTED_STORAGE_KEY);
         if (!raw) return {};
         const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed)) {
-            const migrated = {};
-            parsed.forEach((id) => { migrated[id] = 'reported'; });
-            return migrated;
-        }
-        return (parsed && typeof parsed === 'object') ? parsed : {};
+        return (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) ? parsed : {};
     } catch (_) {
         return {};
     }
 }
 
-function hasReportedAnchor(anchorId) {
-    if (!anchorId) return false;
+function getDeviceReportForAnchor(anchorId) {
+    if (!anchorId) return null;
     const map = getReportedAnchorsMap();
-    return Boolean(map[anchorId]);
+    const reason = map[anchorId];
+    return REASON_COLUMN_MAP[reason] ? reason : null;
 }
 
-function markAnchorReported(anchorId, reason = 'reported') {
+function setDeviceReportForAnchor(anchorId, reasonOrNull) {
     if (!anchorId) return;
     try {
         const map = getReportedAnchorsMap();
-        map[anchorId] = reason;
+        if (reasonOrNull && REASON_COLUMN_MAP[reasonOrNull]) {
+            map[anchorId] = reasonOrNull;
+        } else {
+            delete map[anchorId];
+        }
         localStorage.setItem(REPORTED_STORAGE_KEY, JSON.stringify(map));
     } catch (_) {}
+}
+
+function renderReportUI(anchor) {
+    const reportBtn = document.getElementById('btnReportAnchor');
+    if (!anchor) return;
+
+    const myReason = getDeviceReportForAnchor(anchor.id);
+
+    if (reportBtn) {
+        reportBtn.classList.toggle('is-reported', Boolean(myReason));
+    }
+
+    document.querySelectorAll('#reportReasonsList .report-reason-btn').forEach((btn) => {
+        const reason = btn.dataset.reason;
+        const col = REASON_COLUMN_MAP[reason];
+        const count = Math.max(0, Number(anchor[col]) || 0);
+        const countEl = btn.querySelector('.report-reason-count');
+        if (countEl) {
+            countEl.textContent = String(count);
+        }
+        btn.classList.toggle('selected', myReason === reason);
+    });
 }
 
 function closeReportPickerDrawer() {
@@ -2173,16 +2209,12 @@ function closeReportPickerDrawer() {
 
 function toggleReportPickerDrawer() {
     if (!state.activeAnchor || state.isCreatorPreview) return;
-    const anchorId = state.activeAnchor.id;
-
-    if (hasReportedAnchor(anchorId)) {
-        showStatus(I18N[state.lang].status_already_reported);
-        return;
-    }
 
     const drawer = document.getElementById('reportPickerDrawer');
     const btn = document.getElementById('btnReportAnchor');
     if (!drawer) return;
+
+    renderReportUI(state.activeAnchor);
 
     const willOpen = drawer.classList.contains('hidden');
     closeRatingPickerDrawer();
@@ -2190,31 +2222,76 @@ function toggleReportPickerDrawer() {
     btn?.classList.toggle('is-open', willOpen);
 }
 
-async function submitAnchorReport(reason) {
-    if (!state.activeAnchor || state.isCreatorPreview) return;
-    const anchorId = state.activeAnchor.id;
+async function handleAnchorReportSelection(reason) {
+    if (!state.activeAnchor || state.isCreatorPreview || !REASON_COLUMN_MAP[reason]) return;
+    const anchor = state.activeAnchor;
+    const previousReason = getDeviceReportForAnchor(anchor.id);
 
-    closeReportPickerDrawer();
+    let newReason = null;
+    let statusMessage = '';
 
-    if (hasReportedAnchor(anchorId)) {
-        showStatus(I18N[state.lang].status_already_reported);
-        return;
+    if (previousReason === reason) {
+        // El usuario vuelve a pulsar su propio aviso: lo retira
+        const col = REASON_COLUMN_MAP[reason];
+        anchor[col] = Math.max(0, (Number(anchor[col]) || 0) - 1);
+        newReason = null;
+        setDeviceReportForAnchor(anchor.id, null);
+        statusMessage = I18N[state.lang].status_report_removed;
+    } else if (previousReason) {
+        // El usuario cambia de un motivo a otro
+        const oldCol = REASON_COLUMN_MAP[previousReason];
+        const newCol = REASON_COLUMN_MAP[reason];
+        anchor[oldCol] = Math.max(0, (Number(anchor[oldCol]) || 0) - 1);
+        anchor[newCol] = (Number(anchor[newCol]) || 0) + 1;
+        newReason = reason;
+        setDeviceReportForAnchor(anchor.id, reason);
+        statusMessage = I18N[state.lang].status_report_updated;
+    } else {
+        // Primer aviso del usuario en este lugar
+        const newCol = REASON_COLUMN_MAP[reason];
+        anchor[newCol] = (Number(anchor[newCol]) || 0) + 1;
+        newReason = reason;
+        setDeviceReportForAnchor(anchor.id, reason);
+        statusMessage = I18N[state.lang].status_reported;
     }
 
-    markAnchorReported(anchorId, reason);
-    const reportBtn = document.getElementById('btnReportAnchor');
-    if (reportBtn) {
-        reportBtn.classList.add('is-reported');
-    }
-    showStatus(I18N[state.lang].status_reported);
+    renderReportUI(anchor);
+    showStatus(statusMessage);
 
     if (supabaseClient) {
-        const { error } = await supabaseClient.rpc('reportar_ancla', {
-            anchor_id: anchorId,
-            motivo: reason
+        const { data, error } = await supabaseClient.rpc('gestionar_reporte_ancla', {
+            p_anchor_id: anchor.id,
+            p_nuevo_motivo: newReason,
+            p_motivo_anterior: previousReason
         });
-        if (error) {
-            await supabaseClient.rpc('reportar_ancla', { anchor_id: anchorId });
+
+        if (!error && data && data.ok) {
+            if (typeof data.reportes_inappropriate === 'number') anchor.reportes_inappropriate = data.reportes_inappropriate;
+            if (typeof data.reportes_accuracy === 'number') anchor.reportes_accuracy = data.reportes_accuracy;
+            if (typeof data.reportes_copyright === 'number') anchor.reportes_copyright = data.reportes_copyright;
+
+            const prevCat = anchor.categoria;
+            if (data.categoria && data.categoria !== prevCat) {
+                anchor.categoria = data.categoria;
+                populateAnchorCardUI(anchor, false);
+                if (currentModelWrapper) {
+                    applyTranslucentSoulStyle(
+                        currentModelWrapper,
+                        anchor.categoria,
+                        anchor,
+                        isExternalByosAnchor(anchor)
+                    );
+                }
+                if (anchor.categoria === 'vision') {
+                    showStatus(I18N[state.lang].status_reclassified_vision);
+                }
+            } else {
+                renderReportUI(anchor);
+            }
+
+            if (data.oculto === true) {
+                showStatus(I18N[state.lang].status_hidden_by_community);
+            }
         }
     }
 }
@@ -2372,8 +2449,7 @@ function populateAnchorCardUI(anchor, isLocalDraft = false) {
     const canReport = !isLocalDraft && !state.isCreatorPreview && Boolean(anchor.id);
     if (reportBtn) {
         if (canReport) {
-            const alreadyReported = hasReportedAnchor(anchor.id);
-            reportBtn.classList.toggle('is-reported', alreadyReported);
+            renderReportUI(anchor);
             reportBtn.title = I18N[state.lang].report_tooltip;
             reportBtn.setAttribute('aria-label', I18N[state.lang].report_tooltip);
             reportBtn.classList.remove('hidden');
@@ -2842,6 +2918,8 @@ async function openNearbyRadar() {
     }
 
     data.forEach((item) => {
+        if (item.oculto === true) return;
+
         const dist = Math.round(item.distancia_metros || 0);
         const distLabel = dist < 1000 ? `${dist} m` : `${(dist / 1000).toFixed(1)} km`;
         const votes = Math.max(0, item.estrellas_votos || 0);
@@ -2882,8 +2960,8 @@ async function openNearbyRadar() {
                 await enterWebXRSession(true);
             }
             openAnchorInScene(item, dist, {
-                requireSupportPlacement: false,
-                showCardImmediately: true,
+                requireSupportPlacement: true,
+                showCardImmediately: false,
                 isCreatorPreview: false
             });
         });
@@ -3113,8 +3191,8 @@ function bindUIEvents() {
 
     document.querySelectorAll('#reportReasonsList .report-reason-btn').forEach((btn) => {
         btn.addEventListener('click', async () => {
-            const reason = btn.dataset.reason || 'other';
-            await submitAnchorReport(reason);
+            const reason = btn.dataset.reason || 'historical_accuracy';
+            await handleAnchorReportSelection(reason);
         });
     });
 
@@ -3215,9 +3293,10 @@ async function checkDirectLinkParam() {
         ? haversineMeters(state.gps.lat, state.gps.lng, data.lat, data.lng)
         : null;
 
+    // Abre directamente en modo Ajustar con el círculo de apoyo en el suelo listo para pulsar Anclar
     await openAnchorInScene(data, dist, {
-        requireSupportPlacement: false,
-        showCardImmediately: true,
+        requireSupportPlacement: true,
+        showCardImmediately: false,
         isCreatorPreview: false
     });
 }

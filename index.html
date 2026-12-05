@@ -11,7 +11,7 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Lora:ital,wght@0,400;0,500;1,400&family=Playfair+Display:wght@400;500;600;700&display=swap" rel="stylesheet">
 
-    <link rel="stylesheet" href="styles.css?v=38">
+    <link rel="stylesheet" href="styles.css?v=39">
 
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 
@@ -100,21 +100,24 @@
                             <a id="anchorLink" class="anchor-link hidden" href="#" target="_blank" rel="noopener noreferrer"></a>
                         </div>
 
-                        <!-- Selector cerrado de reporte en 1 clic -->
+                        <!-- Cajón comunitario de avisos reversible y con recuento visible -->
                         <div id="reportPickerDrawer" class="report-picker-drawer hidden" role="group" aria-labelledby="reportPickerPrompt">
                             <div class="report-picker-header">
-                                <span id="reportPickerPrompt" class="report-picker-prompt" data-i18n="report_prompt">Reportar incidencia</span>
-                                <button id="btnCloseReportDrawer" class="report-drawer-close" type="button" aria-label="Cerrar">×</button>
+                                <span id="reportPickerPrompt" class="report-picker-prompt" data-i18n="report_prompt">Avisos de la comunidad</span>
+                                <button id="btnCloseReportDrawer" class="report-drawer-done" type="button" data-i18n="done_btn">Volver</button>
                             </div>
                             <div class="report-reasons-list" id="reportReasonsList">
-                                <button class="report-reason-btn" type="button" data-reason="inappropriate" data-i18n="report_reason_inappropriate">
-                                    Contenido inapropiado u ofensivo
+                                <button class="report-reason-btn" type="button" data-reason="inappropriate">
+                                    <span class="report-reason-text" data-i18n="report_reason_inappropriate">Contenido inapropiado u ofensivo</span>
+                                    <span class="report-reason-count" data-count-reason="inappropriate">0</span>
                                 </button>
-                                <button class="report-reason-btn" type="button" data-reason="historical_accuracy" data-i18n="report_reason_accuracy">
-                                    Ubicación o rigor histórico incorrecto
+                                <button class="report-reason-btn" type="button" data-reason="historical_accuracy">
+                                    <span class="report-reason-text" data-i18n="report_reason_accuracy">Ubicación o rigor histórico incorrecto</span>
+                                    <span class="report-reason-count" data-count-reason="historical_accuracy">0</span>
                                 </button>
-                                <button class="report-reason-btn" type="button" data-reason="copyright_spam" data-i18n="report_reason_copyright">
-                                    Problemas de derechos o spam comercial
+                                <button class="report-reason-btn" type="button" data-reason="copyright_spam">
+                                    <span class="report-reason-text" data-i18n="report_reason_copyright">Problemas de derechos o spam comercial</span>
+                                    <span class="report-reason-count" data-count-reason="copyright_spam">0</span>
                                 </button>
                             </div>
                         </div>
@@ -297,6 +300,6 @@
         </div>
     </div>
 
-    <script type="module" src="app.js?v=38"></script>
+    <script type="module" src="app.js?v=39"></script>
 </body>
 </html>
