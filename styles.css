@@ -653,31 +653,40 @@ body.immersive-landscape .ar-compat-banner {
     font-variant-numeric: tabular-nums;
 }
 
-.icon-flag-btn {
+/* Botón discreto de exclamación (!) para reportar incidencia */
+.icon-report-btn {
     width: 29px;
     height: 29px;
     border-radius: 50%;
-    border: 1px solid rgba(19, 42, 66, 0.13);
-    background: rgba(255, 255, 255, 0.68);
+    border: 1px solid rgba(19, 42, 66, 0.15);
+    background: rgba(255, 255, 255, 0.72);
     color: var(--ink-muted);
-    font-size: 0.82rem;
+    font-family: var(--font-serif);
+    font-size: 0.88rem;
+    font-weight: 700;
     line-height: 1;
     cursor: pointer;
     display: grid;
     place-items: center;
     flex-shrink: 0;
     -webkit-tap-highlight-color: transparent;
-    transition: opacity 0.15s ease, color 0.15s ease;
+    transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease, transform 0.14s ease;
 }
 
-.icon-flag-btn:active {
+.icon-report-btn:active {
     transform: scale(0.92);
 }
 
-.icon-flag-btn.is-reported {
+.icon-report-btn.is-open {
+    background: var(--ink);
+    color: #FFFFFF;
+    border-color: var(--ink);
+}
+
+.icon-report-btn.is-reported {
     color: var(--ink-comercial);
-    border-color: rgba(232, 106, 88, 0.35);
-    cursor: default;
+    border-color: rgba(232, 106, 88, 0.38);
+    background: rgba(232, 106, 88, 0.10);
 }
 
 .icon-close-sm {
@@ -737,6 +746,76 @@ body.immersive-landscape .ar-compat-banner {
     text-decoration: none;
     border-bottom: 1px solid rgba(59, 122, 130, 0.35);
     align-self: flex-start;
+}
+
+/* ===========================
+   CAJÓN CERRADO DE REPORTE EN 1 CLIC
+   =========================== */
+
+.report-picker-drawer {
+    margin-bottom: 11px;
+    padding: 10px 11px;
+    border-radius: 14px;
+    background: rgba(255, 255, 255, 0.90);
+    border: 1px solid rgba(232, 106, 88, 0.28);
+    animation: cardFadeIn 0.18s ease-out;
+}
+
+.report-picker-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 8px;
+}
+
+.report-picker-prompt {
+    font-family: var(--font-serif);
+    font-size: 0.82rem;
+    font-weight: 600;
+    color: var(--ink-comercial);
+}
+
+.report-drawer-close {
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    border: 1px solid rgba(19, 42, 66, 0.14);
+    background: rgba(244, 248, 252, 0.9);
+    color: var(--ink-muted);
+    font-size: 0.95rem;
+    line-height: 1;
+    display: grid;
+    place-items: center;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+}
+
+.report-reasons-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.report-reason-btn {
+    width: 100%;
+    text-align: left;
+    padding: 9px 11px;
+    border-radius: 10px;
+    border: 1px solid rgba(19, 42, 66, 0.14);
+    background: #FFFFFF;
+    color: var(--ink);
+    font-family: var(--font-body);
+    font-size: 0.8rem;
+    line-height: 1.3;
+    cursor: pointer;
+    transition: background 0.14s ease, border-color 0.14s ease, transform 0.12s ease;
+    -webkit-tap-highlight-color: transparent;
+}
+
+.report-reason-btn:active {
+    transform: scale(0.98);
+    background: rgba(232, 106, 88, 0.10);
+    border-color: var(--accent-comercial);
 }
 
 /* ===========================

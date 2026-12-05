@@ -12,7 +12,7 @@ const supabaseClient = (SUPABASE_URL.startsWith('http') && window.supabase)
 const IN_SITU_RADIUS_METERS = 80;
 const STORAGE_BUCKET = 'obras-3d';
 const VOTED_STORAGE_KEY = 'locusphere_voted_anchors_v2';
-const REPORTED_STORAGE_KEY = 'locusphere_reported_anchors_v1';
+const REPORTED_STORAGE_KEY = 'locusphere_reported_anchors_v2';
 const LANG_STORAGE_KEY = 'locusphere_lang_v1';
 const MIN_VOTES_FOR_FULL_VITALITY = 3;
 const DEFAULT_FLOOR_DROP_METERS = 1.35;
@@ -37,7 +37,11 @@ const I18N = {
         rated_btn: 'Valorado',
         rate_prompt: 'Puntuación',
         no_votes_yet: 'Sin votos',
-        report_tooltip: 'Reportar contenido',
+        report_tooltip: 'Reportar incidencia',
+        report_prompt: 'Reportar incidencia',
+        report_reason_inappropriate: 'Contenido inapropiado u ofensivo',
+        report_reason_accuracy: 'Ubicación o rigor histórico incorrecto',
+        report_reason_copyright: 'Problemas de derechos o spam comercial',
         support_banner: 'Apunta al suelo y pulsa Anclar',
         ar_compat_notice: 'Este dispositivo o navegador no dispone de WebXR / ARCore, necesarios para la inmersión espacial 3D completa. Puedes explorar el volumen en pantalla.',
         hud_hint: 'Mueve el móvil o 1 dedo en suelo · 2 dedos: escala y giro',
@@ -75,7 +79,8 @@ const I18N = {
         status_email_copied: 'Correo copiado',
         status_voted: 'Valoración guardada',
         status_vote_updated: 'Valoración actualizada',
-        status_reported: 'Reporte enviado',
+        status_reported: 'Incidencia enviada',
+        status_already_reported: 'Ya has enviado un aviso para este lugar',
         status_file_too_large: 'Archivo demasiado pesado (máx. 8 MB)',
         status_invalid_glb: 'Archivo .glb no válido',
         status_invalid_byos: 'Enlace BYOS debe ser https://.../*.glb',
@@ -104,7 +109,11 @@ const I18N = {
         rated_btn: 'Rated',
         rate_prompt: 'Rating',
         no_votes_yet: 'No ratings',
-        report_tooltip: 'Report content',
+        report_tooltip: 'Report issue',
+        report_prompt: 'Report issue',
+        report_reason_inappropriate: 'Inappropriate or offensive content',
+        report_reason_accuracy: 'Incorrect location or historical accuracy',
+        report_reason_copyright: 'Copyright issues or commercial spam',
         support_banner: 'Aim at the floor and tap Anchor',
         ar_compat_notice: 'This device or browser lacks WebXR / ARCore (Google Play Services for AR), required for full 3D spatial immersion. You can still explore the volume on screen.',
         hud_hint: 'Move phone or 1 finger on floor · 2 fingers: scale & rotate',
@@ -143,6 +152,7 @@ const I18N = {
         status_voted: 'Rating saved',
         status_vote_updated: 'Rating updated',
         status_reported: 'Report sent',
+        status_already_reported: 'You have already reported this place',
         status_file_too_large: 'File too large (max 8 MB)',
         status_invalid_glb: 'Invalid .glb file',
         status_invalid_byos: 'BYOS URL must be https://.../*.glb',
@@ -254,6 +264,7 @@ function setImmersiveLandscape(active) {
 
     if (next) {
         closeRatingPickerDrawer();
+        closeReportPickerDrawer();
         hideDimensionsImmediately();
         if (state.mode === 'viewing' && (state.activeAnchor || state.localDraftAnchor)) {
             showStatus(I18N[state.lang].status_landscape_immersive);
@@ -1194,7 +1205,6 @@ async function enterWebXRSession(silentIfUnsupported = true) {
                 state.xrInterruptedBySystem = false;
             }
 
-            // Cámara Siempre Viva: reactivar vídeo trasero inmediatamente sin pantalla negra
             if (!state.cameraPermissionDenied) {
                 startCameraStream(true);
             }
@@ -1308,7 +1318,6 @@ function placeOnFloorInFrontOfCamera(distance = 2.4, keepScale = true) {
 function updateAutoFloorPlacement(xrFrame) {
     if (!currentModelWrapper || !isAdjustingMode() || state.floorAimLocked) return;
 
-    // 1. Si WebXR Hit-Test detecta la superficie real del suelo donde apunta el móvil:
     if (state.xrActive && xrFrame && xrHitTestSource) {
         try {
             const refSpace = renderer.xr.getReferenceSpace();
@@ -1332,7 +1341,6 @@ function updateAutoFloorPlacement(xrFrame) {
         } catch (_) {}
     }
 
-    // 2. Proyección geométrica al plano del suelo según la inclinación del móvil:
     const activeCam = getActiveCameraObject();
     activeCam.getWorldPosition(_camWorldPos);
     activeCam.getWorldDirection(_rayDir);
@@ -1880,7 +1888,6 @@ function installZeroFrictionRecovery() {
     const video = document.getElementById('bg-camera');
 
     const handleUserGestureRecovery = async () => {
-        // Reactivar 6DOF en silencio cuando hay un volumen activo y el sistema pausó WebXR
         if (
             state.xrSupported &&
             !state.xrActive &&
@@ -1892,7 +1899,6 @@ function installZeroFrictionRecovery() {
             if (resumed) return;
         }
 
-        // Mantener siempre viva la cámara trasera cuando WebXR no está activo
         if (!state.xrActive && !state.cameraPermissionDenied) {
             if (state.cameraStream) {
                 const live = state.cameraStream.active &&
@@ -1931,7 +1937,6 @@ async function initCameraAndSensors() {
     await detectWebXRSupport();
     installZeroFrictionRecovery();
 
-    // Arrancamos siempre con cámara trasera en directo (cero pantalla negra y sin cartel de Chrome al abrir)
     await startCameraStream();
 
     startGpsWatch();
@@ -2074,7 +2079,7 @@ function animate() {
 }
 
 /* ==========================================
-   SISTEMA DE VALORACIÓN Y REPORTE COMUNITARIO
+   SISTEMA DE VALORACIÓN Y REPORTE EN 1 CLIC
    ========================================== */
 
 function getVotedAnchorsMap() {
@@ -2109,36 +2114,73 @@ function saveDeviceVoteForAnchor(anchorId, score) {
     } catch (_) {}
 }
 
-function hasReportedAnchor(anchorId) {
-    if (!anchorId) return false;
+function getReportedAnchorsMap() {
     try {
         const raw = localStorage.getItem(REPORTED_STORAGE_KEY);
-        if (!raw) return false;
-        const list = JSON.parse(raw);
-        return Array.isArray(list) && list.includes(anchorId);
+        if (!raw) return {};
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+            const migrated = {};
+            parsed.forEach((id) => { migrated[id] = 'reported'; });
+            return migrated;
+        }
+        return (parsed && typeof parsed === 'object') ? parsed : {};
     } catch (_) {
-        return false;
+        return {};
     }
 }
 
-function markAnchorReported(anchorId) {
+function hasReportedAnchor(anchorId) {
+    if (!anchorId) return false;
+    const map = getReportedAnchorsMap();
+    return Boolean(map[anchorId]);
+}
+
+function markAnchorReported(anchorId, reason = 'reported') {
     if (!anchorId) return;
     try {
-        const raw = localStorage.getItem(REPORTED_STORAGE_KEY);
-        const list = raw ? JSON.parse(raw) : [];
-        if (Array.isArray(list) && !list.includes(anchorId)) {
-            list.push(anchorId);
-            localStorage.setItem(REPORTED_STORAGE_KEY, JSON.stringify(list));
-        }
+        const map = getReportedAnchorsMap();
+        map[anchorId] = reason;
+        localStorage.setItem(REPORTED_STORAGE_KEY, JSON.stringify(map));
     } catch (_) {}
 }
 
-async function submitAnchorReport() {
+function closeReportPickerDrawer() {
+    document.getElementById('reportPickerDrawer')?.classList.add('hidden');
+    document.getElementById('btnReportAnchor')?.classList.remove('is-open');
+}
+
+function toggleReportPickerDrawer() {
     if (!state.activeAnchor || state.isCreatorPreview) return;
     const anchorId = state.activeAnchor.id;
-    if (hasReportedAnchor(anchorId)) return;
 
-    markAnchorReported(anchorId);
+    if (hasReportedAnchor(anchorId)) {
+        showStatus(I18N[state.lang].status_already_reported);
+        return;
+    }
+
+    const drawer = document.getElementById('reportPickerDrawer');
+    const btn = document.getElementById('btnReportAnchor');
+    if (!drawer) return;
+
+    const willOpen = drawer.classList.contains('hidden');
+    closeRatingPickerDrawer();
+    drawer.classList.toggle('hidden', !willOpen);
+    btn?.classList.toggle('is-open', willOpen);
+}
+
+async function submitAnchorReport(reason) {
+    if (!state.activeAnchor || state.isCreatorPreview) return;
+    const anchorId = state.activeAnchor.id;
+
+    closeReportPickerDrawer();
+
+    if (hasReportedAnchor(anchorId)) {
+        showStatus(I18N[state.lang].status_already_reported);
+        return;
+    }
+
+    markAnchorReported(anchorId, reason);
     const reportBtn = document.getElementById('btnReportAnchor');
     if (reportBtn) {
         reportBtn.classList.add('is-reported');
@@ -2146,7 +2188,13 @@ async function submitAnchorReport() {
     showStatus(I18N[state.lang].status_reported);
 
     if (supabaseClient) {
-        await supabaseClient.rpc('reportar_ancla', { anchor_id: anchorId });
+        const { error } = await supabaseClient.rpc('reportar_ancla', {
+            anchor_id: anchorId,
+            motivo: reason
+        });
+        if (error) {
+            await supabaseClient.rpc('reportar_ancla', { anchor_id: anchorId });
+        }
     }
 }
 
@@ -2297,6 +2345,7 @@ function populateAnchorCardUI(anchor, isLocalDraft = false) {
     }
 
     renderRatingUI(anchor, isLocalDraft);
+    closeReportPickerDrawer();
 
     const reportBtn = document.getElementById('btnReportAnchor');
     const canReport = !isLocalDraft && !state.isCreatorPreview && Boolean(anchor.id);
@@ -2305,6 +2354,7 @@ function populateAnchorCardUI(anchor, isLocalDraft = false) {
             const alreadyReported = hasReportedAnchor(anchor.id);
             reportBtn.classList.toggle('is-reported', alreadyReported);
             reportBtn.title = I18N[state.lang].report_tooltip;
+            reportBtn.setAttribute('aria-label', I18N[state.lang].report_tooltip);
             reportBtn.classList.remove('hidden');
         } else {
             reportBtn.classList.add('hidden');
@@ -2348,6 +2398,7 @@ function enterAdjustmentMode(mode) {
     state.floorAimLocked = false;
     syncHeaderLayoutState();
     closeRatingPickerDrawer();
+    closeReportPickerDrawer();
     hideDimensionsImmediately();
     showGroundCircleImmediately();
 
@@ -2426,7 +2477,6 @@ function exitAdjustmentMode() {
 async function handleGlbSelection(file) {
     if (!file) return;
 
-    // Reactivamos de inmediato el vídeo trasero tras volver del selector de archivos
     if (!state.xrActive && !state.cameraPermissionDenied) {
         startCameraStream(true);
     }
@@ -2628,7 +2678,6 @@ async function publishAnchorToCloud() {
         state.pendingFile = null;
         state.localDraftAnchor = null;
 
-        // Conservamos intacto el objeto ya anclado en escena (misma escala, posición y estado)
         if (isByos && !currentModelWrapper) {
             await openAnchorInScene(savedRecord, 0, {
                 requireSupportPlacement: false,
@@ -2685,7 +2734,6 @@ async function openAnchorInScene(anchor, distanceMeters = null, options = {}) {
         }
         const isInSitu = typeof effectiveDist === 'number' && effectiveDist <= IN_SITU_RADIUS_METERS;
 
-        // Escala exacta 1:1 sin reducciones artificiales
         state.pose.scale = anchor.escala || 1.0;
 
         if (isInSitu && !requireSupportPlacement) {
@@ -2879,6 +2927,7 @@ function applyLanguage(lang, persistChoice = false) {
         const reportBtn = document.getElementById('btnReportAnchor');
         if (reportBtn) {
             reportBtn.title = I18N[resolved].report_tooltip;
+            reportBtn.setAttribute('aria-label', I18N[resolved].report_tooltip);
         }
     }
 }
@@ -2980,6 +3029,7 @@ function bindUIEvents() {
         state.isCreatorPreview = false;
         state.needsRelocalization = false;
         closeRatingPickerDrawer();
+        closeReportPickerDrawer();
         if (state.pendingBlobUrl) {
             URL.revokeObjectURL(state.pendingBlobUrl);
             state.pendingBlobUrl = null;
@@ -3029,7 +3079,15 @@ function bindUIEvents() {
         }
     });
 
-    on('btnReportAnchor', 'click', submitAnchorReport);
+    on('btnReportAnchor', 'click', toggleReportPickerDrawer);
+    on('btnCloseReportDrawer', 'click', closeReportPickerDrawer);
+
+    document.querySelectorAll('#reportReasonsList .report-reason-btn').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+            const reason = btn.dataset.reason || 'other';
+            await submitAnchorReport(reason);
+        });
+    });
 
     on('btnShareAnchor', 'click', () => {
         if (state.activeAnchor) {
@@ -3042,6 +3100,7 @@ function bindUIEvents() {
 
     on('btnTriggerRate', 'click', () => {
         if (!state.activeAnchor || state.isCreatorPreview) return;
+        closeReportPickerDrawer();
         const drawer = document.getElementById('ratingPickerDrawer');
         drawer?.classList.toggle('hidden');
     });
@@ -3093,6 +3152,7 @@ function bindUIEvents() {
                 document.getElementById(id)?.classList.add('hidden');
             });
             closeRatingPickerDrawer();
+            closeReportPickerDrawer();
         }
     });
 

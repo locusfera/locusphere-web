@@ -11,7 +11,7 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Lora:ital,wght@0,400;0,500;1,400&family=Playfair+Display:wght@400;500;600;700&display=swap" rel="stylesheet">
 
-    <link rel="stylesheet" href="styles.css?v=36">
+    <link rel="stylesheet" href="styles.css?v=37">
 
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 
@@ -81,7 +81,7 @@
                             </div>
                             <div class="anchor-top-controls">
                                 <button id="btnToggleSolidity" class="top-pill-btn" type="button" data-i18n="depth_toggle">Volumen</button>
-                                <button id="btnReportAnchor" class="icon-flag-btn hidden" type="button" aria-label="Reportar" title="Reportar">⚑</button>
+                                <button id="btnReportAnchor" class="icon-report-btn hidden" type="button" aria-label="Reportar incidencia" title="Reportar incidencia">!</button>
                                 <button id="btnCloseAnchor" class="icon-close-sm" type="button" aria-label="Cerrar">×</button>
                             </div>
                         </div>
@@ -92,6 +92,25 @@
                         <div id="anchorMetaRow" class="anchor-meta-row hidden">
                             <p id="anchorDesc" class="anchor-desc hidden"></p>
                             <a id="anchorLink" class="anchor-link hidden" href="#" target="_blank" rel="noopener noreferrer"></a>
+                        </div>
+
+                        <!-- Selector cerrado de reporte en 1 clic (se despliega al pulsar "!") -->
+                        <div id="reportPickerDrawer" class="report-picker-drawer hidden" role="group" aria-labelledby="reportPickerPrompt">
+                            <div class="report-picker-header">
+                                <span id="reportPickerPrompt" class="report-picker-prompt" data-i18n="report_prompt">Reportar incidencia</span>
+                                <button id="btnCloseReportDrawer" class="report-drawer-close" type="button" aria-label="Cerrar">×</button>
+                            </div>
+                            <div class="report-reasons-list" id="reportReasonsList">
+                                <button class="report-reason-btn" type="button" data-reason="inappropriate" data-i18n="report_reason_inappropriate">
+                                    Contenido inapropiado u ofensivo
+                                </button>
+                                <button class="report-reason-btn" type="button" data-reason="historical_accuracy" data-i18n="report_reason_accuracy">
+                                    Ubicación o rigor histórico incorrecto
+                                </button>
+                                <button class="report-reason-btn" type="button" data-reason="copyright_spam" data-i18n="report_reason_copyright">
+                                    Problemas de derechos o spam comercial
+                                </button>
+                            </div>
                         </div>
 
                         <!-- Fila de valoración -->
@@ -272,6 +291,6 @@
         </div>
     </div>
 
-    <script type="module" src="app.js?v=36"></script>
+    <script type="module" src="app.js?v=37"></script>
 </body>
 </html>
