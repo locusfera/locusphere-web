@@ -11,7 +11,7 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Lora:ital,wght@0,400;0,500;1,400&family=Playfair+Display:wght@400;500;600;700&display=swap" rel="stylesheet">
 
-    <link rel="stylesheet" href="styles.css?v=35">
+    <link rel="stylesheet" href="styles.css?v=36">
 
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 
@@ -25,9 +25,9 @@
     </script>
 </head>
 <body>
-    <!-- Capa de cámara desacoplada (respaldo iOS / navegadores sin WebXR / modo 6DOF desactivado) -->
+    <!-- Capa de cámara siempre activa (y respaldo en navegadores sin WebXR) -->
     <video id="bg-camera" autoplay playsinline webkit-playsinline muted></video>
-    <div id="cameraFallback" class="camera-fallback" aria-hidden="true"></div>
+    <div id="cameraFallback" class="camera-fallback hidden" aria-hidden="true"></div>
     <div id="canvas-container"></div>
 
     <!-- Raíz única para WebXR dom-overlay (incluye HUD + cotas + modales) -->
@@ -50,20 +50,9 @@
                 </button>
             </header>
 
-            <!-- Botón de respaldo únicamente si un navegador sin WebXR bloquea el vídeo -->
+            <!-- Botón de respaldo únicamente si un navegador bloquea la reproducción automática del vídeo -->
             <button id="btnWakeCamera" class="wake-camera-pill hidden" type="button" data-i18n="wake_camera">
                 Activar cámara
-            </button>
-
-            <!-- Interruptor discreto para desactivar/activar 6DOF por excepción -->
-            <button id="btnEnterXr" class="xr-mode-pill hidden" type="button" data-i18n="active_6dof">
-                6DOF activo
-            </button>
-
-            <!-- Píldora de reanudación cero fricción tras volver de otra app (ej. WhatsApp) -->
-            <button id="btnResumeXr" class="xr-resume-pill hidden" type="button">
-                <span class="support-pulse-dot" aria-hidden="true"></span>
-                <span data-i18n="resume_6dof_prompt">Toca la pantalla para continuar en 6DOF</span>
             </button>
 
             <!-- Guía discreta al situar punto de apoyo en el suelo -->
@@ -253,6 +242,10 @@
                 <p class="sheet-body" data-i18n="org_desc">
                     Registro abierto de volúmenes arquitectónicos y patrimonio a escala real en el espacio físico.
                 </p>
+                <div class="contact-card-row">
+                    <a href="mailto:locusphere@proton.me" class="contact-mail-link notranslate" translate="no">locusphere@proton.me</a>
+                    <button id="btnCopyEmail" class="chip-btn chip-btn-compact" type="button" data-i18n="copy_email">Copiar</button>
+                </div>
                 <div class="legend-grid">
                     <div class="legend-item">
                         <span class="cat-dot dot-memoria"></span>
@@ -279,6 +272,6 @@
         </div>
     </div>
 
-    <script type="module" src="app.js?v=35"></script>
+    <script type="module" src="app.js?v=36"></script>
 </body>
 </html>

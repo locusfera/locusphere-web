@@ -198,71 +198,8 @@ body.xr-session-active {
 
 body.xr-session-active #bg-camera,
 body.xr-session-active .camera-fallback,
-body.xr-session-active #btnWakeCamera,
-body.xr-session-active #btnResumeXr {
+body.xr-session-active #btnWakeCamera {
     display: none !important;
-}
-
-.xr-mode-pill {
-    pointer-events: auto;
-    align-self: center;
-    margin-top: 8px;
-    padding: 6px 14px;
-    border-radius: 999px;
-    background: rgba(19, 42, 66, 0.72);
-    color: rgba(244, 248, 252, 0.82);
-    font-family: var(--font-mono);
-    font-size: 0.72rem;
-    letter-spacing: 0.04em;
-    border: 1px solid rgba(255, 255, 255, 0.20);
-    box-shadow: 0 8px 22px rgba(0, 0, 0, 0.24);
-    backdrop-filter: blur(12px);
-    -webkit-backdrop-filter: blur(12px);
-    cursor: pointer;
-    -webkit-tap-highlight-color: transparent;
-    transition: transform 0.14s ease, background 0.16s ease, border-color 0.16s ease, color 0.16s ease;
-}
-
-.xr-mode-pill.is-active {
-    background: rgba(59, 122, 130, 0.90);
-    border-color: #5EEAD4;
-    color: #FFFFFF;
-}
-
-.xr-mode-pill:active {
-    transform: scale(0.95);
-}
-
-/* Píldora de reanudación cero fricción tras volver de otra app */
-.xr-resume-pill {
-    pointer-events: auto;
-    align-self: center;
-    margin-top: auto;
-    margin-bottom: auto;
-    max-width: min(88vw, 360px);
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 10px;
-    padding: 12px 20px;
-    border-radius: 999px;
-    background: rgba(15, 23, 32, 0.86);
-    color: #F4F8FC;
-    font-family: var(--font-body);
-    font-size: 0.85rem;
-    font-weight: 500;
-    letter-spacing: 0.01em;
-    border: 1.5px solid rgba(94, 234, 212, 0.55);
-    box-shadow: 0 14px 36px rgba(0, 0, 0, 0.42), 0 0 24px rgba(94, 234, 212, 0.18);
-    backdrop-filter: blur(16px);
-    -webkit-backdrop-filter: blur(16px);
-    cursor: pointer;
-    -webkit-tap-highlight-color: transparent;
-    animation: cardFadeIn 0.24s ease-out;
-}
-
-.xr-resume-pill:active {
-    transform: scale(0.96);
 }
 
 /* ===========================
@@ -425,8 +362,6 @@ body.is-exploring .wm-tld {
 body.immersive-landscape .top-header,
 body.immersive-landscape #anchorCard,
 body.immersive-landscape #fabContainer,
-body.immersive-landscape #btnEnterXr,
-body.immersive-landscape #btnResumeXr,
 body.immersive-landscape .ar-compat-banner {
     display: none !important;
 }
@@ -435,8 +370,6 @@ body.immersive-landscape .ar-compat-banner {
     .top-header,
     #anchorCard,
     #fabContainer,
-    #btnEnterXr,
-    #btnResumeXr,
     .ar-compat-banner,
     .dimension-labels-layer {
         display: none !important;
@@ -472,7 +405,7 @@ body.immersive-landscape .ar-compat-banner {
     font-variant-numeric: tabular-nums;
 }
 
-/* Píldora interactiva para despertar cámara (solo navegadores sin WebXR) */
+/* Píldora interactiva para despertar cámara (solo si el navegador bloquea autoplay) */
 .wake-camera-pill {
     pointer-events: auto;
     align-self: center;
@@ -1472,7 +1405,30 @@ body.immersive-landscape .ar-compat-banner {
     font-size: 0.88rem;
     line-height: 1.52;
     color: var(--ink-muted);
+    margin-bottom: 12px;
+}
+
+.contact-card-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 10px 12px;
     margin-bottom: 14px;
+    border-radius: 12px;
+    background: #FFFFFF;
+    border: 1px solid rgba(19, 42, 66, 0.14);
+}
+
+.contact-mail-link {
+    font-family: var(--font-mono);
+    font-size: 0.82rem;
+    color: var(--ink);
+    text-decoration: none;
+    border-bottom: 1px solid rgba(19, 42, 66, 0.30);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
 .legend-grid {
@@ -1508,7 +1464,6 @@ body.immersive-landscape .ar-compat-banner {
     .anchor-card,
     .editorial-sheet,
     .ar-compat-banner,
-    .xr-resume-pill,
     .dimension-labels-layer,
     .dim-pill {
         animation: none !important;
