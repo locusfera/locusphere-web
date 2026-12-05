@@ -192,6 +192,7 @@ const state = {
     supportLocked: false,
     floorAimLocked: false,
     detectedFloorY: null,
+    snapToNextDetectedFloor: false,
     cameraStream: null,
     cameraPermissionDenied: false,
     xrSupported: false,
@@ -2049,7 +2050,10 @@ function animate() {
         if (state.xrActive) {
             updateXrPhysicalOrientation();
 
-            if (isAdjustingMode() && !state.floorAimLocked) {
+            const needsAutoFloor = isAdjustingMode() && !state.floorAimLocked;
+            const needsInitialFloorSnap = state.snapToNextDetectedFloor;
+
+            if (needsAutoFloor || needsInitialFloorSnap) {
                 if (!xrHitTestRequested && state.xrSession && typeof state.xrSession.requestHitTestSource === 'function') {
                     xrHitTestRequested = true;
                     state.xrSession.requestReferenceSpace('viewer').then((viewerSpace) => {
@@ -2061,7 +2065,24 @@ function animate() {
                         }
                     }).catch(() => {});
                 }
-                updateAutoFloorPlacement(frame);
+
+                if (needsInitialFloorSnap && frame && xrHitTestSource) {
+                    try {
+                        const refSpace = renderer.xr.getReferenceSpace();
+                        const hits = frame.getHitTestResults(xrHitTestSource);
+                        if (refSpace && hits && hits.length > 0) {
+                            const hitPose = hits[0].getPose(refSpace);
+                            if (hitPose) {
+                                state.detectedFloorY = hitPose.transform.position.y;
+                                state.pose.z = state.detectedFloorY;
+                                state.snapToNextDetectedFloor = false;
+                                syncPivotFromTopographicPose();
+                            }
+                        }
+                    } catch (_) {}
+                } else if (needsAutoFloor) {
+                    updateAutoFloorPlacement(frame);
+                }
             }
         } else {
             if (state.hasGyroData) {
@@ -2511,6 +2532,7 @@ async function handleGlbSelection(file) {
     state.isCreatorPreview = true;
     state.solidDepthMode = false;
     state.needsRelocalization = false;
+    state.snapToNextDetectedFloor = false;
     document.getElementById('btnToggleSolidity')?.classList.remove('chip-btn-active');
 
     state.pendingFile = file;
@@ -2738,15 +2760,21 @@ async function openAnchorInScene(anchor, distanceMeters = null, options = {}) {
 
         if (isInSitu && !requireSupportPlacement) {
             const observer = getObserverTopographicOffset();
+            const initialFloorZ = typeof anchor.pos_z === 'number'
+                ? observer.up + anchor.pos_z
+                : getEffectiveFloorHeight();
+
             window.LocusphereEngine.setAbsoluteTransform({
                 x: observer.east + (anchor.pos_x ?? 0),
                 y: observer.north + (anchor.pos_y ?? 2.4),
-                z: observer.up + (anchor.pos_z ?? -DEFAULT_FLOOR_DROP_METERS),
+                z: initialFloorZ,
                 azimut: anchor.azimut ?? 0,
                 scale: state.pose.scale
             });
+            state.snapToNextDetectedFloor = true;
         } else {
             placeOnFloorInFrontOfCamera(2.4, true);
+            state.snapToNextDetectedFloor = true;
         }
     }
 
@@ -3028,6 +3056,7 @@ function bindUIEvents() {
         state.pendingFile = null;
         state.isCreatorPreview = false;
         state.needsRelocalization = false;
+        state.snapToNextDetectedFloor = false;
         closeRatingPickerDrawer();
         closeReportPickerDrawer();
         if (state.pendingBlobUrl) {
