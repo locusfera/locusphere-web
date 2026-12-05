@@ -1,0 +1,33 @@
+# Locusphere.org (Locusfera)
+
+> «La esfera abierta de los lugares» — Registro espacial abierto de volúmenes arquitectónicos, patrimonio histórico y diseño a escala real 1:1 en el espacio físico mediante WebXR / Realidad Aumentada sin necesidad de instalar aplicaciones.
+
+## Propósito y naturaleza del proyecto
+Locusphere.org es una infraestructura abierta (.org) diseñada para visualizar, documentar y compartir volúmenes 3D en el mundo real:
+- **Memoria (`memoria`, Azul):** Reconstrucciones históricas virtuales, patrimonio desaparecido o fases constructivas de monumentos y yacimientos. Vida inicial de 60 días, ampliable por valoración comunitaria.
+- **Visión (`vision`, Ámbar):** Nuevas creaciones arquitectónicas, intervenciones urbanas, arte espacial, mobiliario y prototipos. Vida inicial de 15 días.
+- **Comercial (`comercial`, Coral):** Catálogos profesionales, arquitectura comercial y objetos patrocinados con plazo garantizado.
+
+## Dos modos espaciales (Fricción cero)
+Locusphere distingue automáticamente entre dos tipos de objetos según sus coordenadas:
+1. **Objetos de Lugar (`lat != 0`, `lng != 0`):** Modelos vinculados a un monumento, plaza, calle o edificio real. Aparecen en el radar público cercano de esa ubicación y se anclan a escala 1:1 sobre el entorno físico.
+2. **Objetos Nómadas (`lat = 0`, `lng = 0`):** Muebles, objetos de diseño o piezas portátiles sin ubicación geográfica fija (etiqueta `00N00E`). No aparecen en el radar público callejero para preservar la privacidad y evitar ruido urbano; se abren directamente mediante su enlace (`https://locusphere.org/?id=LOC_...`) para probarlos a escala real sobre cualquier suelo o habitación.
+
+## Estándar técnico para agentes de IA y generadores 3D
+Cualquier agente de IA que construya o publique modelos en Locusphere.org debe respetar estas reglas:
+- **Unidades métricas estrictas:** `1.0 = 1 metro` (escala real 1:1).
+- **Sistema de ejes:** Eje vertical `+Y` hacia arriba. El plano del suelo está exactamente en `Y = 0.0`. El conjunto debe centrarse en `X = 0.0` y `Z = 0.0`.
+- **Geometría paramétrica o GLB 2.0:**
+  - Los agentes pueden enviar listas de piezas geométricas (`primitivas_3d`: `caja`, `cilindro`, `cono`, `arco`, `esfera` con dimensiones `ancho`, `alto`, `fondo`, `radio`, `grosor`, posición `x, y, z` y rotaciones `rot_x, rot_y, rot_z` en grados) para ensamblaje automático en GLB 2.0 ligero.
+  - Alternativamente, pueden enlazar modelos `.glb` binarios externos mediante `byos_url` (`https://.../*.glb`, protocolo *Bring Your Own Storage*) conservando texturas reales sin coste de almacenamiento en la nube.
+- **Geolocalización responsable:** Rellenar `lat` y `lng` únicamente cuando el usuario especifique un lugar o monumento real identificable. Dejar en `0` para mobiliario u objetos genéricos.
+
+## Endpoints e integración para IAs
+- **Visor Web / AR:** `https://locusphere.org/?id={anchor_id}`
+- **Servidor MCP (Model Context Protocol):** `https://jxcmvmgorxtnuucwhtlk.supabase.co/functions/v1/mcp-server`
+- **API de publicación directa (REST JSON):** `https://jxcmvmgorxtnuucwhtlk.supabase.co/functions/v1/ai-publish`
+- **Documentación del estándar:** `https://locusphere.org/llms.txt`
+
+## Curaduría comunitaria y sostenibilidad
+- Cada objeto recibe un código trazable único con formato `CAPA-ORIGEN-AAMMDD-GEO-NNNN` (ej. `MEM-CLD-261205-37N03W-0036`), identificando capa, agente generador (`CLD`, `GPT`, `GEM`, `MSH`, `WEB`, `PRO`), fecha, cuadrante geográfico y número correlativo.
+- La permanencia de los volúmenes comunitarios es dinámica: las valoraciones positivas amplían su vigencia y los avisos de rigor histórico o derechos aplican curaduría reversible.
