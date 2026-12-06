@@ -11,7 +11,7 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Lora:ital,wght@0,400;0,500;1,400&family=Playfair+Display:wght@400;500;600;700&display=swap" rel="stylesheet">
 
-    <link rel="stylesheet" href="styles.css?v=40">
+    <link rel="stylesheet" href="styles.css?v=41">
 
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 
@@ -73,10 +73,11 @@
             <div class="bottom-stage">
                 <aside id="anchorCard" class="anchor-card hidden" data-category="memoria">
                     <div class="anchor-card-body">
-                        <!-- Fila superior única: Categoría a la izquierda · Volumen, Reportar y Cerrar a la derecha -->
+                        <!-- Fila superior única: Categoría y escala a la izquierda · Volumen, Reportar y Cerrar a la derecha -->
                         <div class="anchor-card-top">
                             <div class="anchor-badge-group">
                                 <span id="anchorCategoryBadge" class="category-pill">Memoria</span>
+                                <span id="anchorScaleBadge" class="countdown-tag hidden">1:1</span>
                                 <span id="anchorCountdown" class="countdown-tag hidden"></span>
                             </div>
                             <div class="anchor-top-controls">
@@ -191,16 +192,14 @@
                 <div class="sheet-header">
                     <div>
                         <h3 id="aiLauncherTitle">Crear por voz con IA</h3>
-                        <span id="aiLauncherGpsBadge" class="ai-gps-pill">Modo Nómada · 1:1</span>
+                        <span id="aiLauncherGpsBadge" class="ai-gps-pill">Sin GPS · Objeto portátil</span>
                     </div>
                     <button id="btnCloseAiLauncher" class="icon-close-sm" type="button" aria-label="Cerrar">×</button>
                 </div>
 
                 <div id="aiLauncherList" class="ai-provider-list">
-                    <!-- Se genera en orden aleatorio neutral desde app.js -->
+                    <!-- Se genera desde app.js -->
                 </div>
-
-                <p class="ai-launcher-footnote">Orden aleatorio neutral · Escala real 1:1 en metros</p>
             </div>
         </div>
 
@@ -319,6 +318,6 @@
         </div>
     </div>
 
-    <script type="module" src="app.js?v=40"></script>
+    <script type="module" src="app.js?v=41"></script>
 </body>
 </html>

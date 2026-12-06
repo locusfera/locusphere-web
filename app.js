@@ -83,6 +83,8 @@ const I18N = {
         status_publishing: 'Publicando...',
         status_published: 'Publicado y enlace copiado',
         status_copied: 'Enlace copiado',
+        status_maquette_converted: 'Convertido a maqueta portátil · Visión (Ámbar)',
+        status_maquette_shared: 'Enlace de maqueta portátil copiado',
         status_email_copied: 'Correo copiado',
         status_voted: 'Valoración guardada',
         status_vote_updated: 'Valoración actualizada',
@@ -159,6 +161,8 @@ const I18N = {
         status_publishing: 'Publishing...',
         status_published: 'Published & link copied',
         status_copied: 'Link copied',
+        status_maquette_converted: 'Converted to portable maquette · Vision (Amber)',
+        status_maquette_shared: 'Portable maquette link copied',
         status_email_copied: 'Email copied',
         status_voted: 'Rating saved',
         status_vote_updated: 'Rating updated',
@@ -199,6 +203,9 @@ const state = {
     pendingBlobUrl: null,
     localDraftAnchor: null,
     activeAnchor: null,
+    initialScaleOnOpen: 1.0,
+    scaleModifiedByUser: false,
+    convertedFromMemoriaToMaquette: false,
     isCreatorPreview: false,
     selectedCategory: 'vision',
     commercialDays: 30,
@@ -261,6 +268,70 @@ const SOUL_PALETTE = {
         dimLineHex: 0xFFB7AB
     }
 };
+
+function formatArchitecturalScaleRatio(scaleValue) {
+    if (!Number.isFinite(scaleValue) || scaleValue <= 0) return '1:1';
+    if (Math.abs(scaleValue - 1) < 0.03) return '1:1';
+    if (scaleValue < 1) {
+        const denom = Math.max(2, Math.round(1 / scaleValue));
+        return `1:${denom}`;
+    }
+    const mult = scaleValue < 10 ? Number(scaleValue.toFixed(1)) : Math.round(scaleValue);
+    return `${mult}:1`;
+}
+
+function updateScaleBadgeUI() {
+    const scaleBadge = document.getElementById('anchorScaleBadge');
+    if (!scaleBadge) return;
+    const ratio = formatArchitecturalScaleRatio(state.pose.scale);
+    if (ratio === '1:1') {
+        scaleBadge.classList.add('hidden');
+    } else {
+        scaleBadge.textContent = ratio;
+        scaleBadge.classList.remove('hidden');
+    }
+}
+
+function handleUserScaleMutation() {
+    const base = state.initialScaleOnOpen || 1.0;
+    const relChange = Math.abs(state.pose.scale - base) / Math.max(0.0001, base);
+    if (relChange < 0.03) return;
+
+    state.scaleModifiedByUser = true;
+
+    // Si es un volumen de Memoria (Azul 1:1) y el usuario cambia su escala,
+    // se convierte automáticamente en una Maqueta Portátil de capa Visión (Ámbar) sin ubicación fija.
+    if (state.activeAnchor && state.activeAnchor.categoria === 'memoria') {
+        state.activeAnchor.categoria = 'vision';
+        state.activeAnchor.lat = 0;
+        state.activeAnchor.lng = 0;
+        state.convertedFromMemoriaToMaquette = true;
+
+        if (currentModelWrapper) {
+            applyTranslucentSoulStyle(
+                currentModelWrapper,
+                'vision',
+                state.activeAnchor,
+                isExternalByosAnchor(state.activeAnchor)
+            );
+        }
+        populateAnchorCardUI(state.activeAnchor, false);
+        showStatus(I18N[state.lang].status_maquette_converted);
+    } else if (state.localDraftAnchor && state.selectedCategory === 'memoria') {
+        state.selectedCategory = 'vision';
+        state.localDraftAnchor.categoria = 'vision';
+        document.querySelectorAll('.cat-option').forEach((o) => {
+            o.classList.toggle('selected', o.dataset.cat === 'vision');
+        });
+        if (currentModelWrapper) {
+            applyTranslucentSoulStyle(currentModelWrapper, 'vision', 1.0, false);
+        }
+        populateAnchorCardUI(state.localDraftAnchor, true);
+        showStatus(I18N[state.lang].status_maquette_converted);
+    }
+
+    updateScaleBadgeUI();
+}
 
 function hasActiveModelInScene() {
     return Boolean(currentModelWrapper || state.activeAnchor || state.localDraftAnchor);
@@ -827,6 +898,7 @@ function updateDimensionOverlay() {
     if (!baseSize || !anchorsLocal) return;
 
     const s = state.pose.scale || 1;
+    const scaleTag = formatArchitecturalScaleRatio(s);
     const items = [
         {
             el: document.getElementById('dimBadgeW'),
@@ -841,7 +913,9 @@ function updateDimensionOverlay() {
         {
             el: document.getElementById('dimBadgeH'),
             localPt: anchorsLocal.h,
-            label: formatDimensionMeters(baseSize.y * s)
+            label: scaleTag === '1:1'
+                ? formatDimensionMeters(baseSize.y * s)
+                : `${formatDimensionMeters(baseSize.y * s)} · ${scaleTag}`
         }
     ];
 
@@ -1518,6 +1592,7 @@ function loadGlbIntoPivot(url, options = {}) {
                 currentModelWrapper = wrapper;
                 anchorPivot.add(wrapper);
                 syncPivotFromTopographicPose();
+                updateScaleBadgeUI();
                 resolve(wrapper);
             },
             undefined,
@@ -1536,7 +1611,10 @@ window.LocusphereEngine = {
         state.pose.y += dy;
         state.pose.z += dz;
         state.pose.azimut = (state.pose.azimut + dAzimut + 360) % 360;
-        state.pose.scale = Math.min(30, Math.max(0.02, state.pose.scale * scaleFactor));
+        if (scaleFactor !== 1) {
+            state.pose.scale = Math.min(30, Math.max(0.005, state.pose.scale * scaleFactor));
+            handleUserScaleMutation();
+        }
         syncPivotFromTopographicPose();
     },
     setAbsoluteTransform({ x, y, z, azimut, scale } = {}) {
@@ -1544,7 +1622,7 @@ window.LocusphereEngine = {
         if (typeof y === 'number') state.pose.y = y;
         if (typeof z === 'number') state.pose.z = z;
         if (typeof azimut === 'number') state.pose.azimut = (azimut + 360) % 360;
-        if (typeof scale === 'number') state.pose.scale = Math.min(30, Math.max(0.02, scale));
+        if (typeof scale === 'number') state.pose.scale = Math.min(30, Math.max(0.005, scale));
         syncPivotFromTopographicPose();
     },
     recenterInFrontOfCamera(distance = 2.4) {
@@ -2231,14 +2309,12 @@ async function handleAnchorReportSelection(reason) {
     let statusMessage = '';
 
     if (previousReason === reason) {
-        // El usuario vuelve a pulsar su propio aviso: lo retira
         const col = REASON_COLUMN_MAP[reason];
         anchor[col] = Math.max(0, (Number(anchor[col]) || 0) - 1);
         newReason = null;
         setDeviceReportForAnchor(anchor.id, null);
         statusMessage = I18N[state.lang].status_report_removed;
     } else if (previousReason) {
-        // El usuario cambia de un motivo a otro
         const oldCol = REASON_COLUMN_MAP[previousReason];
         const newCol = REASON_COLUMN_MAP[reason];
         anchor[oldCol] = Math.max(0, (Number(anchor[oldCol]) || 0) - 1);
@@ -2247,7 +2323,6 @@ async function handleAnchorReportSelection(reason) {
         setDeviceReportForAnchor(anchor.id, reason);
         statusMessage = I18N[state.lang].status_report_updated;
     } else {
-        // Primer aviso del usuario en este lugar
         const newCol = REASON_COLUMN_MAP[reason];
         anchor[newCol] = (Number(anchor[newCol]) || 0) + 1;
         newReason = reason;
@@ -2418,6 +2493,7 @@ function populateAnchorCardUI(anchor, isLocalDraft = false) {
     const category = anchor.categoria || 'vision';
     card.dataset.category = category;
     updateDimensionCategory(category);
+    updateScaleBadgeUI();
 
     const titleEl = document.getElementById('anchorTitle');
     if (titleEl) titleEl.textContent = anchor.titulo || I18N[state.lang].untitled;
@@ -2628,6 +2704,9 @@ async function handleGlbSelection(file) {
             autoFitNew: true,
             preserveExternalMaterials: false
         });
+        state.initialScaleOnOpen = state.pose.scale;
+        state.scaleModifiedByUser = false;
+        state.convertedFromMemoriaToMaquette = false;
         enterAdjustmentMode('placing_new');
         showStatus(I18N[state.lang].status_loaded);
     } catch (err) {
@@ -2701,8 +2780,12 @@ async function publishAnchorToCloud() {
             storedBytes = uploadBlob.size;
         }
 
+        // La capa Memoria siempre se publica a escala real 1:1
+        const finalCategory = state.selectedCategory;
+        const finalScale = finalCategory === 'memoria' ? 1.0 : state.pose.scale;
+
         let expiraEn = null;
-        if (state.selectedCategory === 'comercial') {
+        if (finalCategory === 'comercial') {
             const expDate = new Date(Date.now() + state.commercialDays * 24 * 60 * 60 * 1000);
             expiraEn = expDate.toISOString();
         } else if (isByos) {
@@ -2731,7 +2814,7 @@ async function publishAnchorToCloud() {
             titulo: titleInput || fallbackName,
             descripcion: descInput || null,
             enlace_verificado: linkInput.startsWith('https://') ? linkInput : null,
-            categoria: state.selectedCategory,
+            categoria: finalCategory,
             url_modelo: publicUrl,
             lat: state.gps.lat,
             lng: state.gps.lng,
@@ -2740,7 +2823,7 @@ async function publishAnchorToCloud() {
             pos_y: relY,
             pos_z: relZ,
             azimut: state.pose.azimut,
-            escala: state.pose.scale,
+            escala: finalScale,
             estrellas_suma: 0,
             estrellas_votos: 0,
             expira_en: expiraEn
@@ -2784,6 +2867,8 @@ async function publishAnchorToCloud() {
             });
         } else {
             state.activeAnchor = savedRecord;
+            state.initialScaleOnOpen = savedRecord.escala || 1.0;
+            state.scaleModifiedByUser = false;
             state.isCreatorPreview = true;
             lockSupportAndEnterWalkMode(false);
         }
@@ -2815,6 +2900,8 @@ async function openAnchorInScene(anchor, distanceMeters = null, options = {}) {
     state.isCreatorPreview = Boolean(options.isCreatorPreview);
     state.solidDepthMode = false;
     state.needsRelocalization = false;
+    state.scaleModifiedByUser = false;
+    state.convertedFromMemoriaToMaquette = false;
     document.getElementById('btnToggleSolidity')?.classList.remove('chip-btn-active');
     syncHeaderLayoutState();
 
@@ -2853,6 +2940,8 @@ async function openAnchorInScene(anchor, distanceMeters = null, options = {}) {
             state.snapToNextDetectedFloor = true;
         }
     }
+
+    state.initialScaleOnOpen = state.pose.scale;
 
     const preserveExt = isExternalByosAnchor(anchor);
 
@@ -2923,6 +3012,7 @@ async function openNearbyRadar() {
         const dist = Math.round(item.distancia_metros || 0);
         const distLabel = dist < 1000 ? `${dist} m` : `${(dist / 1000).toFixed(1)} km`;
         const votes = Math.max(0, item.estrellas_votos || 0);
+        const scaleLabel = formatArchitecturalScaleRatio(item.escala || 1.0);
         const ratingLabel = votes > 0
             ? `L ★ ${(item.estrellas_suma / votes).toFixed(1)}`
             : `L · ${I18N[state.lang].no_votes_yet}`;
@@ -2944,7 +3034,7 @@ async function openNearbyRadar() {
 
         const metaDiv = document.createElement('div');
         metaDiv.className = 'radar-item-meta';
-        metaDiv.textContent = `${distLabel} · 1:1 · ${ratingLabel}`;
+        metaDiv.textContent = `${distLabel} · ${scaleLabel} · ${ratingLabel}`;
 
         textWrap.append(titleDiv, metaDiv);
         left.append(dot, textWrap);
@@ -2967,6 +3057,67 @@ async function openNearbyRadar() {
         });
         list.appendChild(btn);
     });
+}
+
+async function shareScaledOrOriginalAnchor(anchor) {
+    if (!anchor) return;
+
+    // Si el usuario escaló el objeto (ej. redujo un monumento Memoria 1:1 a maqueta Ámbar 1:50
+    // o encogió un castillo Visión para ponerlo en una habitación), guardamos una copia ligera
+    // portátil (lat: 0, lng: 0) con esa escala exacta para compartirla por enlace.
+    if (state.scaleModifiedByUser && supabaseClient) {
+        const scaleRatio = formatArchitecturalScaleRatio(state.pose.scale);
+        const maquetteId = 'LOC_' + Date.now();
+        const maquetteCat = anchor.categoria === 'memoria' ? 'vision' : (anchor.categoria || 'vision');
+        const expDate = new Date(Date.now() + 15 * 24 * 60 * 60 * 1000).toISOString();
+
+        const baseTitle = (anchor.titulo || I18N[state.lang].untitled).replace(/\s*\([^)]*:\d+\)\s*$/, '');
+        const maquetteTitle = scaleRatio === '1:1' ? baseTitle : `${baseTitle} (${scaleRatio})`;
+
+        const maquetteRecord = {
+            id: maquetteId,
+            titulo: maquetteTitle,
+            descripcion: anchor.descripcion || null,
+            enlace_verificado: anchor.enlace_verificado || null,
+            categoria: maquetteCat,
+            url_modelo: anchor.url_modelo,
+            lat: 0,
+            lng: 0,
+            alt: 0,
+            pos_x: 0,
+            pos_y: 2.0,
+            pos_z: -DEFAULT_FLOOR_DROP_METERS,
+            azimut: state.pose.azimut,
+            escala: state.pose.scale,
+            estrellas_suma: 0,
+            estrellas_votos: 0,
+            expira_en: anchor.categoria === 'comercial' ? (anchor.expira_en || expDate) : expDate
+        };
+
+        try {
+            const { error } = await supabaseClient.from('locus_anchors').insert([maquetteRecord]);
+            if (!error) {
+                state.activeAnchor = maquetteRecord;
+                state.initialScaleOnOpen = maquetteRecord.escala;
+                state.scaleModifiedByUser = false;
+                populateAnchorCardUI(maquetteRecord, false);
+
+                const maquetteUrl = `${window.location.origin}${window.location.pathname}?id=${maquetteId}`;
+                window.history.replaceState({}, '', `?id=${maquetteId}`);
+                if (navigator.clipboard?.writeText) {
+                    navigator.clipboard.writeText(maquetteUrl).catch(() => {});
+                }
+                showStatus(I18N[state.lang].status_maquette_shared);
+                shareUrlNative(maquetteTitle, maquetteUrl);
+                return;
+            }
+        } catch (err) {
+            console.warn('Maquette share fallback to original URL:', err);
+        }
+    }
+
+    const url = `${window.location.origin}${window.location.pathname}?id=${anchor.id}`;
+    shareUrlNative(anchor.titulo, url);
 }
 
 function shareUrlNative(title, url) {
@@ -3102,6 +3253,14 @@ function bindUIEvents() {
             document.getElementById('commercialDurationBox')
                 ?.classList.toggle('hidden', state.selectedCategory !== 'comercial');
 
+            // Si elige Memoria, restituimos escala 1:1 para preservar rigor patrimonial
+            if (state.selectedCategory === 'memoria' && state.pose.scale !== 1.0) {
+                state.pose.scale = 1.0;
+                state.scaleModifiedByUser = false;
+                syncPivotFromTopographicPose();
+                updateScaleBadgeUI();
+            }
+
             if (state.localDraftAnchor) {
                 state.localDraftAnchor.categoria = state.selectedCategory;
                 populateAnchorCardUI(state.localDraftAnchor, true);
@@ -3135,6 +3294,8 @@ function bindUIEvents() {
         state.isCreatorPreview = false;
         state.needsRelocalization = false;
         state.snapToNextDetectedFloor = false;
+        state.scaleModifiedByUser = false;
+        state.convertedFromMemoriaToMaquette = false;
         closeRatingPickerDrawer();
         closeReportPickerDrawer();
         if (state.pendingBlobUrl) {
@@ -3196,10 +3357,9 @@ function bindUIEvents() {
         });
     });
 
-    on('btnShareAnchor', 'click', () => {
+    on('btnShareAnchor', 'click', async () => {
         if (state.activeAnchor) {
-            const url = `${window.location.origin}${window.location.pathname}?id=${state.activeAnchor.id}`;
-            shareUrlNative(state.activeAnchor.titulo, url);
+            await shareScaledOrOriginalAnchor(state.activeAnchor);
         } else if (state.pendingFile) {
             document.getElementById('classifyModal')?.classList.remove('hidden');
         }
@@ -3293,7 +3453,6 @@ async function checkDirectLinkParam() {
         ? haversineMeters(state.gps.lat, state.gps.lng, data.lat, data.lng)
         : null;
 
-    // Abre directamente en modo Ajustar con el círculo de apoyo en el suelo listo para pulsar Anclar
     await openAnchorInScene(data, dist, {
         requireSupportPlacement: true,
         showCardImmediately: false,
@@ -3309,6 +3468,7 @@ window.addEventListener('DOMContentLoaded', async () => {
     await initCameraAndSensors();
     await checkDirectLinkParam();
 });
+
 /* ==========================================
    LANZADOR DE IAs POR PULSACIÓN LARGA EN (+)
    ========================================== */
@@ -3356,13 +3516,12 @@ function openAiLauncherModal() {
 
   if (navigator.vibrate) navigator.vibrate(25);
 
-  // Lee directamente tu estado GPS real de Locusphere
   if (state?.gps?.ready && (state.gps.lat !== 0 || state.gps.lng !== 0)) {
     const coords = `${state.gps.lat.toFixed(5)}, ${state.gps.lng.toFixed(5)}`;
     navigator.clipboard?.writeText(coords).catch(() => {});
-    if (gpsBadge) gpsBadge.textContent = `GPS copiado · ${coords}`;
+    if (gpsBadge) gpsBadge.textContent = `GPS listo · ${coords}`;
   } else if (gpsBadge) {
-    gpsBadge.textContent = 'Modo Nómada · 1:1';
+    gpsBadge.textContent = 'Sin GPS · Objeto portátil';
   }
 
   listEl.innerHTML = '';
@@ -3410,7 +3569,6 @@ function openAiLauncherModal() {
   btnAdd.addEventListener('pointercancel', cancel);
   btnAdd.addEventListener('contextmenu', (e) => e.preventDefault());
 
-  // Bloquea la apertura del selector de archivos si el gesto fue pulsación larga
   btnAdd.addEventListener('click', (e) => {
     if (didLongPress) {
       e.preventDefault();
