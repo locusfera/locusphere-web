@@ -1676,11 +1676,25 @@ body.immersive-landscape .ar-compat-banner {
     align-items: baseline;
 }
 
+/* ===== L-Columna Monumental en Cabecera (Proporción equilibrada) ===== */
+.masthead-wordmark {
+    display: inline-flex;
+    align-items: baseline;
+}
+
 .wm-column-l {
-    height: clamp(2.55rem, 10.6vw, 3.25rem);
+    height: clamp(2.05rem, 8.4vw, 2.55rem);
     width: auto;
     color: var(--ink);
-    margin-right: -0.08em;
-    transform: translateY(0.11em);
+    margin-right: 0.06em;      /* Aire limpio entre el pie de la L y la O */
+    transform: translateY(0.05em); /* Apoyo exacto sobre la línea base */
     flex-shrink: 0;
+    transition: height 0.24s ease, transform 0.24s ease;
+}
+
+/* Escalado proporcional cuando la cabecera se compacta al explorar un modelo 3D */
+body.is-exploring .wm-column-l {
+    height: 1.45rem;
+    margin-right: 0.05em;
+    transform: translateY(0.04em);
 }
