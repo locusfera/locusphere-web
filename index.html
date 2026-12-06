@@ -11,7 +11,7 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Lora:ital,wght@0,400;0,500;1,400&family=Playfair+Display:wght@400;500;600;700&display=swap" rel="stylesheet">
 
-    <link rel="stylesheet" href="styles.css?v=39">
+    <link rel="stylesheet" href="styles.css?v=40">
 
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 
@@ -163,7 +163,7 @@
                 </aside>
 
                 <div id="fabContainer" class="fab-container">
-                    <label for="glbInput" class="astrolabe-btn" aria-label="Añadir volumen 3D">
+                    <label id="btnAddVolume" for="glbInput" class="astrolabe-btn" aria-label="Añadir volumen 3D (mantén pulsado para crear con IA)">
                         <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
                             <path d="M12 5.5V18.5M5.5 12H18.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
                         </svg>
@@ -184,6 +184,25 @@
 
         <!-- Píldora de estado global siempre por encima de los modales -->
         <div id="statusPill" class="status-pill hidden" role="status" aria-live="polite"></div>
+
+        <!-- Lanzador flotante de IAs (pulsación larga en el botón +) -->
+        <div id="aiLauncherModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="aiLauncherTitle">
+            <div class="editorial-sheet ai-launcher-sheet">
+                <div class="sheet-header">
+                    <div>
+                        <h3 id="aiLauncherTitle">Crear por voz con IA</h3>
+                        <span id="aiLauncherGpsBadge" class="ai-gps-pill">Modo Nómada · 1:1</span>
+                    </div>
+                    <button id="btnCloseAiLauncher" class="icon-close-sm" type="button" aria-label="Cerrar">×</button>
+                </div>
+
+                <div id="aiLauncherList" class="ai-provider-list">
+                    <!-- Se genera en orden aleatorio neutral desde app.js -->
+                </div>
+
+                <p class="ai-launcher-footnote">Orden aleatorio neutral · Escala real 1:1 en metros</p>
+            </div>
+        </div>
 
         <div id="classifyModal" class="modal-backdrop hidden">
             <div class="editorial-sheet">
@@ -300,6 +319,6 @@
         </div>
     </div>
 
-    <script type="module" src="app.js?v=39"></script>
+    <script type="module" src="app.js?v=40"></script>
 </body>
 </html>

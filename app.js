@@ -3309,3 +3309,125 @@ window.addEventListener('DOMContentLoaded', async () => {
     await initCameraAndSensors();
     await checkDirectLinkParam();
 });
+/* ==========================================
+   LANZADOR DE IAs POR PULSACIÓN LARGA EN (+)
+   ========================================== */
+const AI_PROVIDERS = [
+  {
+    id: 'gemini',
+    name: 'Gemini',
+    url: 'https://gemini.google.com/app',
+    badge: 'Próximamente',
+    active: false,
+    icon: `<svg width="20" height="20" viewBox="0 0 24 24" fill="none"><path d="M12 2C12 7.52 16.48 12 22 12C16.48 12 12 16.48 12 22C12 16.48 7.52 12 2 12C7.52 12 12 7.52 12 2Z" fill="#60A5FA"/></svg>`
+  },
+  {
+    id: 'chatgpt',
+    name: 'ChatGPT',
+    url: 'https://chatgpt.com/',
+    badge: 'Próximamente',
+    active: false,
+    icon: `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#34D399" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M8.5 10.5L12 7l3.5 3.5M8.5 13.5L12 17l3.5-3.5"/></svg>`
+  },
+  {
+    id: 'claude',
+    name: 'Claude',
+    url: 'https://claude.ai/new',
+    badge: 'MCP Listo',
+    active: true,
+    icon: `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#FBBF24" stroke-width="2"><path d="M12 3v18M4.5 7.5l15 9M19.5 7.5l-15 9"/></svg>`
+  }
+];
+
+function shuffleAiProviders(items) {
+  const copy = [...items];
+  for (let i = copy.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy;
+}
+
+function openAiLauncherModal() {
+  const modal = document.getElementById('aiLauncherModal');
+  const listEl = document.getElementById('aiLauncherList');
+  const gpsBadge = document.getElementById('aiLauncherGpsBadge');
+  if (!modal || !listEl) return;
+
+  if (navigator.vibrate) navigator.vibrate(25);
+
+  // Lee directamente tu estado GPS real de Locusphere
+  if (state?.gps?.ready && (state.gps.lat !== 0 || state.gps.lng !== 0)) {
+    const coords = `${state.gps.lat.toFixed(5)}, ${state.gps.lng.toFixed(5)}`;
+    navigator.clipboard?.writeText(coords).catch(() => {});
+    if (gpsBadge) gpsBadge.textContent = `GPS copiado · ${coords}`;
+  } else if (gpsBadge) {
+    gpsBadge.textContent = 'Modo Nómada · 1:1';
+  }
+
+  listEl.innerHTML = '';
+  shuffleAiProviders(AI_PROVIDERS).forEach((ai) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'ai-provider-btn';
+    btn.innerHTML = `
+      <span class="ai-provider-left">${ai.icon}<span class="notranslate" translate="no">${ai.name}</span></span>
+      <span class="ai-provider-badge ${ai.active ? 'is-active' : ''}">${ai.badge}</span>
+    `;
+    btn.addEventListener('click', () => {
+      window.open(ai.url, '_blank', 'noopener,noreferrer');
+      modal.classList.add('hidden');
+    });
+    listEl.appendChild(btn);
+  });
+
+  modal.classList.remove('hidden');
+}
+
+(function setupAddVolumeLongPress() {
+  const btnAdd = document.getElementById('btnAddVolume');
+  const glbInput = document.getElementById('glbInput');
+  const modal = document.getElementById('aiLauncherModal');
+  const btnClose = document.getElementById('btnCloseAiLauncher');
+  if (!btnAdd || !modal) return;
+
+  let timer = null;
+  let didLongPress = false;
+
+  const start = () => {
+    didLongPress = false;
+    timer = setTimeout(() => {
+      didLongPress = true;
+      openAiLauncherModal();
+    }, 450);
+  };
+
+  const cancel = () => clearTimeout(timer);
+
+  btnAdd.addEventListener('pointerdown', start);
+  btnAdd.addEventListener('pointerup', cancel);
+  btnAdd.addEventListener('pointerleave', cancel);
+  btnAdd.addEventListener('pointercancel', cancel);
+  btnAdd.addEventListener('contextmenu', (e) => e.preventDefault());
+
+  // Bloquea la apertura del selector de archivos si el gesto fue pulsación larga
+  btnAdd.addEventListener('click', (e) => {
+    if (didLongPress) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      didLongPress = false;
+    }
+  }, true);
+
+  glbInput?.addEventListener('click', (e) => {
+    if (didLongPress) {
+      e.preventDefault();
+      didLongPress = false;
+    }
+  }, true);
+
+  btnClose?.addEventListener('click', () => modal.classList.add('hidden'));
+  modal.addEventListener('click', (e) => {
+    if (e.target === modal) modal.classList.add('hidden');
+  });
+})();
