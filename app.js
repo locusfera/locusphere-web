@@ -219,6 +219,7 @@ const state = {
     xrHasHitPose: false,
     xrNomadAnchor: null,
     xrPendingNomadAnchor: false,
+    pendingXRHandoff: null,
     anchorPose: {
         lat: 0,
         lng: 0,
@@ -902,6 +903,24 @@ function clearNomadXRAnchor() {
     }
 }
 
+function getHorizontalYawFromForward(forwardVec) {
+    return Math.atan2(forwardVec.x, forwardVec.z);
+}
+
+function capturePendingXRHandoff() {
+    if (!anchorPivot || !camera) {
+        state.pendingXRHandoff = null;
+        return;
+    }
+    camera.updateMatrixWorld(true);
+    const localPos = camera.worldToLocal(anchorPivot.position.clone());
+    const camForward = new THREE.Vector3();
+    camera.getWorldDirection(camForward);
+    const camYaw = getHorizontalYawFromForward(camForward);
+    const relYaw = anchorPivot.rotation.y - camYaw;
+    state.pendingXRHandoff = { localPos, relYaw };
+}
+
 function syncPivotFromTopographicPose() {
     if (!anchorPivot) return;
     if (state.xrSession && state.anchorPose.isWorldLocked) {
@@ -919,6 +938,40 @@ function syncPivotFromTopographicPose() {
 
 function renderLoop(timestamp, frame) {
     if (frame && state.xrSession && state.xrRefSpace) {
+        if (state.pendingXRHandoff && anchorPivot) {
+            const viewerPose = frame.getViewerPose(state.xrRefSpace);
+            if (viewerPose) {
+                const vp = viewerPose.transform.position;
+                const vq = viewerPose.transform.orientation;
+                const xrCamPos = new THREE.Vector3(vp.x, vp.y, vp.z);
+                const xrCamQuat = new THREE.Quaternion(vq.x, vq.y, vq.z, vq.w);
+
+                const worldPos = state.pendingXRHandoff.localPos
+                    .clone()
+                    .applyQuaternion(xrCamQuat)
+                    .add(xrCamPos);
+
+                const xrForward = new THREE.Vector3(0, 0, -1).applyQuaternion(xrCamQuat);
+                const xrYaw = getHorizontalYawFromForward(xrForward);
+                const newRotY = xrYaw + state.pendingXRHandoff.relYaw;
+
+                anchorPivot.position.copy(worldPos);
+                anchorPivot.rotation.set(0, newRotY, 0);
+
+                state.anchorPose.worldPos.copy(worldPos);
+                state.anchorPose.offsetX = worldPos.x;
+                state.anchorPose.offsetY = worldPos.y;
+                state.anchorPose.offsetZ = worldPos.z;
+                state.anchorPose.rotY = newRotY;
+                state.anchorPose.isWorldLocked = true;
+
+                state.pendingXRHandoff = null;
+                if (isNomadObject()) {
+                    state.xrPendingNomadAnchor = true;
+                }
+            }
+        }
+
         if (state.xrPendingNomadAnchor && isNomadObject() && anchorPivot) {
             state.xrPendingNomadAnchor = false;
             if (typeof frame.createAnchor === 'function') {
@@ -1180,6 +1233,7 @@ function closeAnchorAndReset() {
     state.ratingDrawerOpen = false;
     state.reportDrawerOpen = false;
     clearNomadXRAnchor();
+    state.pendingXRHandoff = null;
     state.anchorPose.isWorldLocked = false;
     state.anchorPose.offsetX = 0;
     state.anchorPose.offsetY = 0;
@@ -2210,9 +2264,11 @@ function bindEvents() {
         e.target.value = '';
     });
 
-    document.getElementById('btnConfirmPlace').addEventListener('click', () => {
+    document.getElementById('btnConfirmPlace').addEventListener('click', async () => {
         if (state.xrSupported && !state.xrSession && !isDesktopStudioDevice()) {
-            startWebXRSessionIfSupported();
+            capturePendingXRHandoff();
+            const started = await startWebXRSessionIfSupported();
+            if (!started) state.pendingXRHandoff = null;
         }
         lockSupportAndEnterWalkMode();
     });
@@ -2233,9 +2289,11 @@ function bindEvents() {
         }
     });
 
-    document.getElementById('btnCardAnchor').addEventListener('click', () => {
+    document.getElementById('btnCardAnchor').addEventListener('click', async () => {
         if (state.xrSupported && !state.xrSession && !isDesktopStudioDevice()) {
-            startWebXRSessionIfSupported();
+            capturePendingXRHandoff();
+            const started = await startWebXRSessionIfSupported();
+            if (!started) state.pendingXRHandoff = null;
         }
         lockSupportAndEnterWalkMode();
     });
