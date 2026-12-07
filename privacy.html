@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Privacy Policy — Locusphere.org</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Lora:ital,wght@0,400;0,600;1,400&family=Playfair+Display:wght@500;600&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg: #F8F7F4;
+      --surface: #FFFFFF;
+      --text: #1E242B;
+      --muted: #5A6470;
+      --accent: #3B7A82;
+      --border: rgba(30, 36, 43, 0.12);
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'Lora', Georgia, serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.75;
+      padding: 2.5rem 1.25rem;
+    }
+    main {
+      max-width: 720px;
+      margin: 0 auto;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 2.5rem 2rem;
+      box-shadow: 0 8px 30px rgba(0, 0, 0, 0.04);
+    }
+    header {
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 1.25rem;
+      margin-bottom: 1.75rem;
+    }
+    .top-bar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 0.4rem;
+    }
+    .brand {
+      font-family: 'Playfair Display', Georgia, serif;
+      font-size: 0.95rem;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: var(--accent);
+    }
+    .lang-switch {
+      font-size: 0.85rem;
+      color: var(--muted);
+    }
+    h1 {
+      font-family: 'Playfair Display', Georgia, serif;
+      font-size: 1.9rem;
+      font-weight: 600;
+      line-height: 1.25;
+    }
+    .updated {
+      font-size: 0.85rem;
+      color: var(--muted);
+      margin-top: 0.4rem;
+    }
+    h2 {
+      font-family: 'Playfair Display', Georgia, serif;
+      font-size: 1.25rem;
+      color: var(--accent);
+      margin: 1.75rem 0 0.6rem;
+    }
+    p, ul { margin-bottom: 1rem; font-size: 1rem; }
+    ul { padding-left: 1.35rem; }
+    li { margin-bottom: 0.45rem; }
+    a { color: var(--accent); text-decoration: none; border-bottom: 1px solid rgba(59, 122, 130, 0.35); }
+    a:hover { border-bottom-color: var(--accent); }
+    footer {
+      margin-top: 2.25rem;
+      padding-top: 1.25rem;
+      border-top: 1px solid var(--border);
+      font-size: 0.9rem;
+      color: var(--muted);
+      display: flex;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <div class="top-bar">
+        <div class="brand">Locusphere.org</div>
+        <div class="lang-switch"><a href="/privacidad.html">Versión en Español</a></div>
+      </div>
+      <h1>Privacy Policy &amp; Data Usage</h1>
+      <p class="updated">Last updated: December 2026</p>
+    </header>
+
+    <section>
+      <h2>1. Privacy Commitment</h2>
+      <p><strong>Locusphere.org</strong> is an open cultural and spatial infrastructure built on the principle of data minimization. We do not require user accounts, do not sell personal data, and do not use advertising cookies or cross-site trackers.</p>
+    </section>
+
+    <section>
+      <h2>2. Camera &amp; Spatial Sensors (On-Device Processing)</h2>
+      <p>To render three-dimensional models in physical space through augmented reality (WebXR / web camera), the application requests temporary access to your camera, compass, and geographic location (GPS):</p>
+      <ul>
+        <li><strong>Live Camera Feed:</strong> Video streams are processed entirely locally inside your device's browser. Locusphere never records, transmits, or stores images or video of your surroundings on any server.</li>
+        <li><strong>Geolocation:</strong> Coordinates are used solely locally to calculate distance and orientation relative to nearby works, or to attach a geographic anchor when you choose to publish a spatial model.</li>
+      </ul>
+    </section>
+
+    <section>
+      <h2>3. Published Content &amp; AI Agents</h2>
+      <p>When a user or an authorized AI assistant publishes a work or cultural record to Locusphere:</p>
+      <ul>
+        <li>The technical metadata of the work (title, description, category, coordinates, 3D model, and community ratings) becomes part of the public georeferenced catalog.</li>
+        <li>Users and AI agents must refrain from including sensitive personal data in titles, descriptions, or uploaded 3D files.</li>
+      </ul>
+    </section>
+
+    <section>
+      <h2>4. Technical Infrastructure</h2>
+      <p>Static web assets are hosted on GitHub Pages, and the georeferenced spatial database is hosted on European Supabase servers under strict row-level access controls.</p>
+    </section>
+
+    <section>
+      <h2>5. Institutional Contact</h2>
+      <p>For inquiries regarding privacy, copyright, or cultural content moderation, please contact <a href="mailto:locusphere@proton.me">locusfy@proton.me</a>.</p>
+    </section>
+
+    <footer>
+      <span>Locusphere.org — Spatial Heritage &amp; Memory</span>
+      <a href="/">← Back to Viewer</a>
+    </footer>
+  </main>
+</body>
+</html>
