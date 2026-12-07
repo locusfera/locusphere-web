@@ -1462,11 +1462,7 @@ async function publishAnchorToCloud() {
     const linkVal = document.getElementById('inputLink').value.trim();
     const byosVal = document.getElementById('inputByosUrl').value.trim();
 
-    let finalCategory = state.selectedCategory;
-    if (finalCategory === 'memoria' && Math.abs(state.scaleMultiplier - 1.0) > 0.04) {
-        finalCategory = 'vision';
-        showStatus(t('status_memoria_scaled'), 1600);
-    }
+    const finalCategory = state.selectedCategory;
 
     const plannedGeo = mapPlan?.getPlannedGeo() || null;
     const existingHasCoords = Boolean(
@@ -1474,13 +1470,7 @@ async function publishAnchorToCloud() {
         (Math.abs(Number(state.activeAnchor.lat) || 0) > 0.00001 ||
          Math.abs(Number(state.activeAnchor.lng) || 0) > 0.00001)
     );
-
-    if (finalCategory === 'memoria' && !plannedGeo && !existingHasCoords) {
-        document.getElementById('classifyModal')?.classList.add('hidden');
-        showStatus('Memoria requiere ubicación real · Sitúa el edificio en el Mapa GPS', 3200);
-        mapPlan?.open();
-        return;
-    }
+    const isTerritorial = Boolean(plannedGeo || existingHasCoords);
 
     if (byosVal && !isValidExternalByosUrl(byosVal)) {
         showStatus(t('status_byos_invalid'), 3200);
@@ -1547,7 +1537,7 @@ async function publishAnchorToCloud() {
             lng: finalLng,
             alt: 0,
             azimut: finalAzimut,
-            escala: Number(state.scaleMultiplier.toFixed(3)),
+            escala: isTerritorial ? 1.0 : Number(state.scaleMultiplier.toFixed(3)),
             pos_x: 0,
             pos_y: 0,
             pos_z: 0,
@@ -1579,6 +1569,14 @@ async function publishAnchorToCloud() {
         const shareUrl = `${window.location.origin}${window.location.pathname}?id=${inserted.id}`;
         window.history.replaceState({}, '', `?id=${inserted.id}`);
         await copyTextSilent(shareUrl);
+        if (navigator.share) {
+            try {
+                await navigator.share({
+                    title: payload.titulo || 'Locusphere.org',
+                    url: shareUrl
+                });
+            } catch (_) {}
+        }
         showStatus(t('status_published'), 1600);
 
         supabaseClient.rpc('purgar_por_presupuesto').then(() => {}).catch(() => {});
@@ -2314,6 +2312,22 @@ function bindEvents() {
             showStatus(t('status_copied'), 1600);
         } else {
             mapPlan?.syncBadges();
+            const hasGeo = Boolean(mapPlan?.getPlannedGeo?.()) || Boolean(
+                state.activeAnchor &&
+                (Math.abs(Number(state.activeAnchor.lat) || 0) > 0.00001 ||
+                 Math.abs(Number(state.activeAnchor.lng) || 0) > 0.00001)
+            );
+            const geoMsg = hasGeo
+                ? (state.lang === 'en'
+                    ? 'Territorial Mode · Map-anchored (1:1 scale)'
+                    : 'Modo Territorial · Ubicado en el mapa (escala 1:1)')
+                : (state.lang === 'en'
+                    ? 'Nomad Mode · Free scale & placement'
+                    : 'Modo Nómada · Escala y ubicación libres');
+            const geoStatusEl = document.getElementById('classifyGeoStatus');
+            if (geoStatusEl) geoStatusEl.textContent = geoMsg;
+            const publishBtn = document.getElementById('btnPublishAnchor');
+            if (publishBtn) publishBtn.disabled = false;
             document.getElementById('classifyModal').classList.remove('hidden');
         }
     });
