@@ -185,7 +185,7 @@ body.immersive-landscape .dimension-labels-layer {
     position: fixed;
     inset: 0;
     z-index: 10;
-    pointer-events: auto;
+    pointer-events: none;
     touch-action: none;
     user-select: none;
     -webkit-user-select: none;
@@ -269,15 +269,14 @@ body.xr-session-active #btnWakeCamera {
     transition: transform 0.24s ease;
 }
 
-.wm-initial { font-size: clamp(1.95rem, 8.2vw, 2.55rem); font-weight: 700; color: var(--ink); letter-spacing: 0.03em; line-height: 0.92; }
-
 .wm-column-l {
-    height: clamp(2.55rem, 10.6vw, 3.25rem);
+    height: clamp(2.05rem, 8.4vw, 2.55rem);
     width: auto;
     color: var(--ink);
-    margin-right: -0.08em;
-    transform: translateY(0.11em);
+    margin-right: 0.06em;
+    transform: translateY(0.05em);
     flex-shrink: 0;
+    transition: height 0.24s ease, transform 0.24s ease;
 }
 
 .wm-body {
@@ -345,8 +344,10 @@ body.is-exploring .masthead-tagline {
     display: none;
 }
 
-body.is-exploring .wm-initial {
-    font-size: 1.35rem;
+body.is-exploring .wm-column-l {
+    height: 1.45rem;
+    margin-right: 0.05em;
+    transform: translateY(0.04em);
 }
 
 body.is-exploring .wm-body {
@@ -358,7 +359,7 @@ body.is-exploring .wm-tld {
 }
 
 /* ===========================
-   MODO INMERSIVO HORIZONTAL
+   MODO INMERSIVO HORIZONTAL (SOLO MÓVIL)
    =========================== */
 
 body.immersive-landscape .top-header,
@@ -587,7 +588,7 @@ body.immersive-landscape .ar-compat-banner {
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    flex-wrap: nowrap;
+    flex-wrap: wrap;
     min-width: 0;
 }
 
@@ -650,9 +651,14 @@ body.immersive-landscape .ar-compat-banner {
     font-size: 0.71rem;
     padding: 3px 8px;
     border-radius: 999px;
-    background: rgba(232, 106, 88, 0.16);
-    color: var(--ink-comercial);
+    background: rgba(19, 42, 66, 0.08);
+    color: var(--ink-muted);
     font-variant-numeric: tabular-nums;
+}
+
+.countdown-tag.is-geo {
+    background: rgba(59, 122, 130, 0.14);
+    color: var(--ink-memoria);
 }
 
 /* Botón discreto de triángulo de advertencia para reportar incidencia */
@@ -1136,12 +1142,12 @@ body.immersive-landscape .ar-compat-banner {
 }
 
 /* ===========================
-   BARRA GESTUAL: CANCELAR · ANCLAR
+   BARRA GESTUAL: CANCELAR · MAPA GPS · ANCLAR
    =========================== */
 
 .tactile-hud {
     pointer-events: auto;
-    width: min(92vw, 390px);
+    width: min(94vw, 410px);
     background: var(--optical-dark);
     border: 1px solid var(--specular-light);
     border-radius: 22px;
@@ -1160,18 +1166,18 @@ body.immersive-landscape .ar-compat-banner {
     margin-bottom: 9px;
 }
 
-.hud-confirm-row.two-cols {
+.hud-confirm-row.three-cols {
     display: grid;
-    grid-template-columns: 1fr 1.6fr;
-    gap: 9px;
+    grid-template-columns: 1fr 1.25fr 1fr;
+    gap: 8px;
 }
 
 .hud-secondary-btn,
 .hud-primary-btn {
-    padding: 12px 16px;
+    padding: 12px 14px;
     border-radius: 999px;
     font-family: var(--font-body);
-    font-size: 0.91rem;
+    font-size: 0.88rem;
     font-weight: 600;
     letter-spacing: 0.01em;
     cursor: pointer;
@@ -1198,6 +1204,44 @@ body.immersive-landscape .ar-compat-banner {
     transform: scale(0.97);
 }
 
+.hud-map-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    padding: 11px 10px;
+    border-radius: 999px;
+    border: 1px solid rgba(255, 255, 255, 0.28);
+    background: rgba(255, 255, 255, 0.92);
+    color: var(--ink);
+    font-family: var(--font-body);
+    font-size: 0.84rem;
+    font-weight: 600;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: transform 0.14s ease, border-color 0.14s ease, background 0.14s ease;
+    -webkit-tap-highlight-color: transparent;
+}
+
+.hud-map-btn:active {
+    transform: scale(0.97);
+}
+
+.hud-map-btn.is-geolocated {
+    border-color: #5EEAD4;
+    background: rgba(235, 246, 248, 0.98);
+    color: var(--ink-memoria);
+}
+
+.map-btn-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: #10B981;
+    box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.25);
+    flex-shrink: 0;
+}
+
 /* ===========================
    HOJAS EDITORIALES (MODALES)
    =========================== */
@@ -1205,7 +1249,7 @@ body.immersive-landscape .ar-compat-banner {
 .modal-backdrop {
     position: fixed;
     inset: 0;
-    z-index: 40;
+    z-index: 48;
     background: rgba(10, 16, 24, 0.54);
     backdrop-filter: blur(8px);
     -webkit-backdrop-filter: blur(8px);
@@ -1259,6 +1303,20 @@ body.immersive-landscape .ar-compat-banner {
     color: var(--ink-muted);
     margin-bottom: 14px;
     line-height: 1.42;
+}
+
+.publish-geo-summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 9px 12px;
+    margin-bottom: 12px;
+    border-radius: 12px;
+    background: rgba(19, 42, 66, 0.06);
+    font-family: var(--font-mono);
+    font-size: 0.74rem;
+    color: var(--ink);
 }
 
 .radar-status-row {
@@ -1567,6 +1625,379 @@ body.immersive-landscape .ar-compat-banner {
     font-size: 0.86rem;
 }
 
+/* ==========================================
+   LANZADOR DE IAs POR PULSACIÓN LARGA EN (+)
+   ========================================== */
+#btnAddVolume {
+    -webkit-touch-callout: none;
+    -webkit-user-select: none;
+    user-select: none;
+    touch-action: manipulation;
+}
+
+.ai-gps-pill {
+    display: inline-block;
+    margin-top: 4px;
+    font-family: var(--font-mono);
+    font-size: 0.72rem;
+    padding: 3px 9px;
+    border-radius: 999px;
+    background: rgba(19, 42, 66, 0.08);
+    color: var(--ink-muted);
+}
+
+.ai-provider-list {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    margin: 14px 0 10px;
+}
+
+.ai-provider-btn {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+    padding: 13px 15px;
+    border-radius: 14px;
+    border: 1px solid rgba(19, 42, 66, 0.14);
+    background: #FFFFFF;
+    color: var(--ink);
+    font-family: var(--font-body);
+    font-size: 0.96rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: transform 0.15s ease, border-color 0.15s ease;
+}
+
+.ai-provider-btn:active {
+    transform: scale(0.985);
+    border-color: var(--ink);
+}
+
+.ai-provider-left {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+.ai-provider-badge {
+    font-family: var(--font-mono);
+    font-size: 0.7rem;
+    padding: 3px 8px;
+    border-radius: 999px;
+    background: rgba(19, 42, 66, 0.07);
+    color: var(--ink-muted);
+}
+
+.ai-provider-badge.is-active {
+    background: rgba(59, 122, 130, 0.15);
+    color: var(--ink-memoria);
+    font-weight: 600;
+}
+
+/* ==========================================
+   ESTUDIO DE IMPLANTACIÓN EN PLANTA + MODO PC
+   ========================================== */
+.pc-only {
+    display: none !important;
+}
+
+@media (hover: hover) and (pointer: fine) and (min-width: 768px) {
+    .pc-only {
+        display: flex !important;
+    }
+    .pc-only.hidden {
+        display: none !important;
+    }
+    #bg-camera,
+    #btnWakeCamera,
+    #arCompatBanner {
+        display: none !important;
+    }
+}
+
+.map-plan-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 38;
+    background: #11161D;
+    overflow: hidden;
+    touch-action: none;
+}
+
+.maplibre-canvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    z-index: 1;
+}
+
+.plan-ortho-canvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+    z-index: 3;
+}
+
+/* En PC cuando se pulsa "Vista 3D", se ocultan el mapa y el plano 2D dejando libre el lienzo 3D */
+.map-plan-overlay.is-pc-3d {
+    background: transparent;
+    pointer-events: none;
+}
+
+.map-plan-overlay.is-pc-3d .maplibre-canvas,
+.map-plan-overlay.is-pc-3d .plan-ortho-canvas,
+.map-plan-overlay.is-pc-3d .map-coords-readout,
+.map-plan-overlay.is-pc-3d .map-plan-bottom-panel,
+.map-plan-overlay.is-pc-3d .pc-empty-drop-hint {
+    display: none !important;
+}
+
+.map-plan-topbar {
+    position: fixed;
+    top: calc(env(safe-area-inset-top, 14px) + 58px);
+    left: 14px;
+    right: 14px;
+    z-index: 42;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    pointer-events: none;
+}
+
+@media (hover: hover) and (pointer: fine) and (min-width: 768px) {
+    .map-plan-topbar {
+        top: 18px;
+        left: auto;
+        right: 20px;
+        justify-content: flex-end;
+        max-width: calc(100vw - 340px);
+    }
+}
+
+.pc-map-search {
+    pointer-events: auto;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 8px 6px 12px;
+    border-radius: 999px;
+    background: rgba(252, 250, 245, 0.92);
+    border: 1px solid rgba(19, 42, 66, 0.16);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.22);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    color: var(--ink);
+    min-width: 260px;
+}
+
+.pc-map-search input {
+    border: none;
+    background: transparent;
+    outline: none;
+    font-family: var(--font-body);
+    font-size: 0.84rem;
+    color: var(--ink);
+    width: 100%;
+}
+
+.map-layer-controls {
+    pointer-events: auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px;
+    border-radius: 999px;
+    background: rgba(252, 250, 245, 0.92);
+    border: 1px solid rgba(19, 42, 66, 0.16);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.22);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+}
+
+.map-chip-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 6px 12px;
+    border-radius: 999px;
+    border: none;
+    background: transparent;
+    color: var(--ink);
+    font-family: var(--font-body);
+    font-size: 0.78rem;
+    font-weight: 600;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: background 0.15s ease, color 0.15s ease;
+}
+
+.map-chip-btn.active {
+    background: var(--ink);
+    color: #FFFFFF;
+}
+
+.map-coords-readout {
+    position: fixed;
+    top: calc(env(safe-area-inset-top, 14px) + 106px);
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 41;
+    pointer-events: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 12px;
+    border-radius: 999px;
+    background: rgba(15, 23, 34, 0.78);
+    color: #F4F8FC;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    font-family: var(--font-mono);
+    font-size: 0.72rem;
+    letter-spacing: 0.02em;
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    white-space: nowrap;
+}
+
+@media (hover: hover) and (pointer: fine) and (min-width: 768px) {
+    .map-coords-readout {
+        top: 72px;
+    }
+}
+
+.map-readout-sep {
+    opacity: 0.45;
+}
+
+.pc-empty-drop-hint {
+    position: fixed;
+    bottom: 108px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 40;
+    pointer-events: none;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    padding: 14px 22px;
+    border-radius: 18px;
+    background: rgba(252, 250, 245, 0.92);
+    border: 1px solid rgba(19, 42, 66, 0.15);
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.24);
+    backdrop-filter: blur(14px);
+    color: var(--ink);
+    max-width: 440px;
+}
+
+.pc-drop-title {
+    margin: 0 0 4px;
+    font-family: var(--font-serif);
+    font-size: 1rem;
+    font-weight: 600;
+}
+
+.pc-drop-sub {
+    margin: 0;
+    font-size: 0.82rem;
+    color: var(--ink-muted);
+}
+
+.map-plan-bottom-panel {
+    position: fixed;
+    bottom: calc(env(safe-area-inset-bottom, 12px) + 14px);
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 43;
+    width: min(94vw, 460px);
+    padding: 12px 14px;
+    border-radius: 20px;
+    background: rgba(252, 250, 245, 0.94);
+    border: 1px solid rgba(19, 42, 66, 0.16);
+    box-shadow: 0 14px 36px rgba(0, 0, 0, 0.28);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+    color: var(--ink);
+}
+
+.map-azimuth-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 6px;
+}
+
+.azimuth-step-btn {
+    padding: 5px 10px;
+    border-radius: 10px;
+    border: 1px solid rgba(19, 42, 66, 0.16);
+    background: #FFFFFF;
+    color: var(--ink);
+    font-family: var(--font-mono);
+    font-size: 0.74rem;
+    font-weight: 500;
+    cursor: pointer;
+}
+
+#mapAzimuthSlider {
+    flex: 1;
+    accent-color: var(--ink-memoria);
+    cursor: pointer;
+}
+
+.map-plan-hint {
+    margin: 0 0 10px;
+    text-align: center;
+    font-size: 0.76rem;
+    color: var(--ink-muted);
+}
+
+.map-plan-actions {
+    display: grid;
+    grid-template-columns: 0.85fr 0.85fr 1.3fr;
+    gap: 8px;
+}
+
+.map-plan-actions .hud-secondary-btn {
+    background: rgba(19, 42, 66, 0.08);
+    color: var(--ink);
+    border-color: rgba(19, 42, 66, 0.16);
+}
+
+.map-plan-actions .hud-primary-btn {
+    background: var(--ink);
+    color: #FFFFFF;
+}
+
+body.pc-drag-over #mapPlanOverlay::after {
+    content: "Suelta aquí el archivo .glb para implantar en planta";
+    position: fixed;
+    inset: 18px;
+    z-index: 90;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 24px;
+    border: 2px dashed var(--ink-memoria);
+    background: rgba(252, 250, 245, 0.88);
+    color: var(--ink);
+    font-family: var(--font-serif);
+    font-size: 1.25rem;
+    font-weight: 600;
+    pointer-events: none;
+}
+
+body.map-plan-open #arCompatBanner,
+body.map-plan-open #supportReticleBadge {
+    display: none !important;
+}
+
 @media (prefers-reduced-motion: reduce) {
     .status-pill,
     .astrolabe-btn,
@@ -1592,109 +2023,4 @@ body.immersive-landscape .ar-compat-banner {
         transform: scale(1.04);
         opacity: 0.72;
     }
-}
-/* ==========================================
-   LANZADOR DE IAs POR PULSACIÓN LARGA EN (+)
-   ========================================== */
-#btnAddVolume {
-  -webkit-touch-callout: none;
-  -webkit-user-select: none;
-  user-select: none;
-  touch-action: manipulation;
-}
-
-.ai-gps-pill {
-  display: inline-block;
-  margin-top: 4px;
-  font-family: var(--font-mono);
-  font-size: 0.72rem;
-  padding: 3px 9px;
-  border-radius: 999px;
-  background: rgba(19, 42, 66, 0.08);
-  color: var(--ink-muted);
-}
-
-.ai-provider-list {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  margin: 14px 0 10px;
-}
-
-.ai-provider-btn {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  width: 100%;
-  padding: 13px 15px;
-  border-radius: 14px;
-  border: 1px solid rgba(19, 42, 66, 0.14);
-  background: #FFFFFF;
-  color: var(--ink);
-  font-family: var(--font-body);
-  font-size: 0.96rem;
-  font-weight: 600;
-  cursor: pointer;
-  transition: transform 0.15s ease, border-color 0.15s ease;
-}
-
-.ai-provider-btn:active {
-  transform: scale(0.985);
-  border-color: var(--ink);
-}
-
-.ai-provider-left {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-
-.ai-provider-badge {
-  font-family: var(--font-mono);
-  font-size: 0.7rem;
-  padding: 3px 8px;
-  border-radius: 999px;
-  background: rgba(19, 42, 66, 0.07);
-  color: var(--ink-muted);
-}
-
-.ai-provider-badge.is-active {
-  background: rgba(59, 122, 130, 0.15);
-  color: var(--ink-memoria);
-  font-weight: 600;
-}
-
-.ai-launcher-footnote {
-  margin: 8px 0 0;
-  text-align: center;
-  font-size: 0.74rem;
-  color: var(--ink-muted);
-}
-/* ===== L-Columna Monumental en Cabecera ===== */
-.masthead-wordmark {
-    display: inline-flex;
-    align-items: baseline;
-}
-
-/* ===== L-Columna Monumental en Cabecera (Proporción equilibrada) ===== */
-.masthead-wordmark {
-    display: inline-flex;
-    align-items: baseline;
-}
-
-.wm-column-l {
-    height: clamp(2.05rem, 8.4vw, 2.55rem);
-    width: auto;
-    color: var(--ink);
-    margin-right: 0.06em;      /* Aire limpio entre el pie de la L y la O */
-    transform: translateY(0.05em); /* Apoyo exacto sobre la línea base */
-    flex-shrink: 0;
-    transition: height 0.24s ease, transform 0.24s ease;
-}
-
-/* Escalado proporcional cuando la cabecera se compacta al explorar un modelo 3D */
-body.is-exploring .wm-column-l {
-    height: 1.45rem;
-    margin-right: 0.05em;
-    transform: translateY(0.04em);
 }

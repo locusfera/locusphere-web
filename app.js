@@ -1,67 +1,54 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
+import { initMapPlanModule, isDesktopStudioDevice } from './map-plan.js?v=44';
+
+/**
+ * Locusphere.org — Registro abierto de volúmenes arquitectónicos y patrimonio a escala real (v=44)
+ */
 
 const SUPABASE_URL = 'https://jxcmvmgorxtnuucwhtlk.supabase.co';
-const SUPABASE_ANON_KEY = 'sb_publishable_t7H3N_svBg-CekLbGO95qg_KrD-su5U';
+const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imp4Y212bWdvcnh0bnV1Y3dodGxrIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzQ1MDQyMzAsImV4cCI6MjA5MDA4MDIzMH0.6pE9xE4W25uO7qT53K_6R9O-2W-Y5E83823-0O-q2R0';
+const STORAGE_BUCKET = 'obras-3d';
 
-const supabaseClient = (SUPABASE_URL.startsWith('http') && window.supabase)
+// Límites técnicos de nube gratuita (BYOS supera este límite sin coste de nube)
+const MAX_HOSTED_RAW_BYTES = 8 * 1024 * 1024;
+const MAX_HOSTED_STRIPPED_BYTES = 3 * 1024 * 1024;
+const MODEL_FETCH_TIMEOUT_MS = 18000;
+
+const supabaseClient = (window.supabase && SUPABASE_URL.startsWith('https://'))
     ? window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY)
     : null;
 
-const IN_SITU_RADIUS_METERS = 80;
-const STORAGE_BUCKET = 'obras-3d';
-const VOTED_STORAGE_KEY = 'locusphere_voted_anchors_v2';
-const REPORTED_STORAGE_KEY = 'locusphere_reported_anchors_v3';
-const LANG_STORAGE_KEY = 'locusphere_lang_v1';
-const MIN_VOTES_FOR_FULL_VITALITY = 3;
-const DEFAULT_FLOOR_DROP_METERS = 1.35;
-const CONTACT_EMAIL = 'locusphere@proton.me';
-
-const MAX_HOSTED_RAW_BYTES = 8 * 1024 * 1024;
-const MAX_HOSTED_STRIPPED_BYTES = 3 * 1024 * 1024;
-
-const REASON_COLUMN_MAP = {
-    inappropriate: 'reportes_inappropriate',
-    historical_accuracy: 'reportes_accuracy',
-    copyright_spam: 'reportes_copyright'
+const SOUL_PALETTE = {
+    memoria:   { hex: 0x3B7A82, labelEs: 'Memoria',   labelEn: 'Memory' },
+    vision:    { hex: 0xD4942A, labelEs: 'Visión',    labelEn: 'Vision' },
+    comercial: { hex: 0xE86A58, labelEs: 'Comercial', labelEn: 'Commercial' }
 };
 
 const I18N = {
     es: {
-        explore: 'Explorar',
+        wake_camera: 'Activar cámara',
+        support_banner: 'Apunta al suelo y pulsa Anclar',
         depth_toggle: 'Volumen',
+        depth_solid: 'Sólido',
+        untitled: 'Lugar sin título',
+        no_votes_yet: 'Sin votos',
+        rate_btn: 'Valorar',
+        rate_prompt: 'Puntuación',
         adjust: 'Ajustar',
         anchor_btn: 'Anclar',
+        anchored_state: 'Anclado',
         share: 'Compartir',
-        cancel: 'Cancelar',
-        done_btn: 'Volver',
-        refresh: 'Actualizar',
-        copy_email: 'Copiar',
-        wake_camera: 'Activar cámara',
-        untitled: 'Lugar sin título',
-        rate_btn: 'Valorar',
-        rated_btn: 'Valorado',
-        rate_prompt: 'Puntuación',
-        no_votes_yet: 'Sin votos',
-        report_tooltip: 'Avisos de la comunidad',
-        report_prompt: 'Avisos de la comunidad',
-        report_reason_inappropriate: 'Contenido inapropiado u ofensivo',
-        report_reason_accuracy: 'Ubicación o rigor histórico incorrecto',
-        report_reason_copyright: 'Problemas de derechos o spam comercial',
-        support_banner: 'Apunta al suelo y pulsa Anclar',
-        ar_compat_notice: 'Este dispositivo o navegador no dispone de WebXR / ARCore, necesarios para la inmersión espacial 3D completa. Puedes explorar el volumen en pantalla.',
         hud_hint: 'Mueve el móvil o 1 dedo en suelo · 2 dedos: escala y giro',
+        cancel: 'Cancelar',
         classify_title: 'Publicar lugar',
         cat_memoria: 'Memoria',
-        cat_memoria_desc: 'Patrimonio histórico',
+        cat_memoria_desc: 'Patrimonio histórico (requiere Mapa GPS)',
         cat_vision: 'Visión',
         cat_vision_desc: 'Nueva creación',
         cat_comercial: 'Comercial',
         cat_comercial_desc: 'Plazo garantizado',
-        legend_memoria: 'Patrimonio',
-        legend_vision: 'Nueva creación',
-        legend_comercial: 'Plazo patrocinado',
         duration_label: 'Plazo:',
         days_30: '30 días',
         year_1: '1 año',
@@ -70,3206 +57,2054 @@ const I18N = {
         byos_hint: 'Alojamiento externo (.glb) · Conserva texturas sin coste de nube',
         publish_share: 'Publicar y compartir',
         radar_title: 'Esfera cercana',
-        radar_empty: 'Sin volúmenes cercanos. Pulsa + para situar uno.',
-        radar_no_db: 'Base de datos no conectada.',
         radar_locating: 'Buscando GPS...',
+        radar_ready: 'GPS activo · Radio 200 m',
+        radar_denied: 'Activa el GPS para ver lugares cercanos',
+        radar_empty: 'Aún no hay lugares cerca. Pulsa + para crear el primero.',
+        refresh: 'Actualizar',
         org_tagline: '«La esfera abierta de los lugares»',
         org_desc: 'Registro abierto de volúmenes arquitectónicos y patrimonio a escala real en el espacio físico.',
-        status_loaded: 'Apunta al suelo y pulsa Anclar',
-        status_place_support: 'Apunta al suelo y pulsa Anclar',
-        status_support_locked: 'Anclado en el suelo · Camina alrededor',
-        status_landscape_immersive: 'Vista inmersiva · Gira a vertical para ficha',
-        status_camera_denied: 'Cámara bloqueada',
-        status_publishing: 'Publicando...',
+        copy_email: 'Copiar',
+        email_copied: 'Correo copiado',
+        legend_memoria: 'Patrimonio',
+        legend_vision: 'Nueva creación',
+        legend_comercial: 'Plazo patrocinado',
+        explore: 'Explorar',
+        status_camera_denied: 'Cámara no disponible · Vista espacial activa',
+        status_camera_error: 'No se pudo iniciar la cámara en este navegador',
+        status_camera_tap: 'Toca «Activar cámara» si no ves imagen detrás',
+        status_xr_active: 'Modo espacial 6DoF activo',
+        status_adjust_mode: 'Ajuste en suelo · 1 dedo desliza · 2 dedos escalan/giran',
+        status_anchored_ok: 'Anclado en el suelo · Puedes caminar alrededor',
+        status_loading_model: 'Cargando volumen 3D...',
+        status_model_ready: 'Sitúa el punto de apoyo en el suelo y pulsa Anclar',
+        status_invalid_glb: 'El archivo seleccionado no es un .glb válido',
+        status_byos_invalid: 'El enlace externo debe apuntar a un archivo .glb válido',
+        status_file_too_heavy: 'Archivo demasiado pesado (> 8 MB) · Usa enlace externo BYOS',
+        status_stripping: 'Optimizando geometría para nube abierta...',
+        status_publishing: 'Publicando lugar...',
         status_published: 'Publicado y enlace copiado',
         status_copied: 'Enlace copiado',
-        status_maquette_converted: 'Convertido a maqueta portátil · Visión (Ámbar)',
-        status_maquette_shared: 'Enlace de maqueta portátil copiado',
-        status_email_copied: 'Correo copiado',
-        status_voted: 'Valoración guardada',
-        status_vote_updated: 'Valoración actualizada',
-        status_reported: 'Aviso registrado',
-        status_report_updated: 'Aviso actualizado',
+        status_voted: 'Valoración registrada',
+        status_vote_error: 'No se pudo registrar el voto',
+        status_memoria_scaled: 'Escala alterada: clasificado como Visión',
+        status_not_found: 'Lugar no encontrado o expirado',
+        status_load_error: 'No se pudo cargar el modelo 3D',
+        status_report_saved: 'Aviso registrado · Gracias por cuidar la esfera',
         status_report_removed: 'Aviso retirado',
-        status_reclassified_vision: 'Reclasificado a Visión por consenso comunitario',
-        status_hidden_by_community: 'Retirado del radar por consenso comunitario',
-        status_file_too_large: 'Archivo demasiado pesado (máx. 8 MB)',
-        status_invalid_glb: 'Archivo .glb no válido',
-        status_invalid_byos: 'Enlace BYOS debe ser https://.../*.glb',
-        status_load_error: 'Error al cargar .glb',
-        status_save_error: 'Error al guardar',
-        status_solid_on: 'Volumen sólido',
-        status_solid_off: 'Alma translúcida',
-        status_real_textures: 'Materia real (BYOS)',
-        placeholder_title: 'Título',
-        placeholder_desc: 'Contexto breve',
-        placeholder_link: 'https://es.wikipedia.org/wiki/...',
-        placeholder_byos: 'BYOS: https://tu-servidor.org/modelo.glb'
+        status_report_error: 'No se pudo actualizar el aviso',
+        report_prompt: 'Avisos de la comunidad',
+        done_btn: 'Volver',
+        report_reason_inappropriate: 'Contenido inapropiado u ofensivo',
+        report_reason_accuracy: 'Ubicación o rigor histórico incorrecto',
+        report_reason_copyright: 'Problemas de derechos o spam comercial',
+        ar_compat_notice: 'Este dispositivo o navegador no dispone de WebXR / ARCore, necesarios para la inmersión espacial 3D completa. Puedes explorar el volumen en pantalla.',
+        day_singular: 'día',
+        days_plural: 'días',
+        votes_singular: 'voto',
+        votes_plural: 'votos'
     },
     en: {
-        explore: 'Explore',
+        wake_camera: 'Enable camera',
+        support_banner: 'Aim at the ground and tap Anchor',
         depth_toggle: 'Volume',
+        depth_solid: 'Solid',
+        untitled: 'Untitled place',
+        no_votes_yet: 'No votes yet',
+        rate_btn: 'Rate',
+        rate_prompt: 'Rating',
         adjust: 'Adjust',
         anchor_btn: 'Anchor',
+        anchored_state: 'Anchored',
         share: 'Share',
+        hud_hint: 'Move phone or 1 finger on ground · 2 fingers: scale & rotate',
         cancel: 'Cancel',
-        done_btn: 'Back',
-        refresh: 'Refresh',
-        copy_email: 'Copy',
-        wake_camera: 'Enable camera',
-        untitled: 'Untitled place',
-        rate_btn: 'Rate',
-        rated_btn: 'Rated',
-        rate_prompt: 'Rating',
-        no_votes_yet: 'No ratings',
-        report_tooltip: 'Community notices',
-        report_prompt: 'Community notices',
-        report_reason_inappropriate: 'Inappropriate or offensive content',
-        report_reason_accuracy: 'Incorrect location or historical accuracy',
-        report_reason_copyright: 'Copyright issues or commercial spam',
-        support_banner: 'Aim at the floor and tap Anchor',
-        ar_compat_notice: 'This device or browser lacks WebXR / ARCore (Google Play Services for AR), required for full 3D spatial immersion. You can still explore the volume on screen.',
-        hud_hint: 'Move phone or 1 finger on floor · 2 fingers: scale & rotate',
         classify_title: 'Publish place',
         cat_memoria: 'Memory',
-        cat_memoria_desc: 'Historical heritage',
+        cat_memoria_desc: 'Historical heritage (requires GPS Map)',
         cat_vision: 'Vision',
         cat_vision_desc: 'New creation',
         cat_comercial: 'Commercial',
         cat_comercial_desc: 'Guaranteed term',
-        legend_memoria: 'Heritage',
-        legend_vision: 'New creation',
-        legend_comercial: 'Sponsored term',
         duration_label: 'Term:',
         days_30: '30 days',
         year_1: '1 year',
-        commercial_beta_note: 'Pilot phase · Temporarily free',
+        commercial_beta_note: 'Pilot phase · No temporary fee',
         optional_meta: 'Title, link or external host (optional)',
-        byos_hint: 'External .glb host · Preserves textures at zero cloud cost',
+        byos_hint: 'External .glb host · Preserves textures with zero cloud cost',
         publish_share: 'Publish & share',
         radar_title: 'Nearby sphere',
-        radar_empty: 'No nearby volumes. Tap + to place one.',
-        radar_no_db: 'Database not connected.',
         radar_locating: 'Locating GPS...',
-        org_tagline: '“The open sphere of places”',
-        org_desc: 'Open spatial registry of architectural volumes and heritage at real scale in the physical world.',
-        status_loaded: 'Aim at the floor and tap Anchor',
-        status_place_support: 'Aim at the floor and tap Anchor',
-        status_support_locked: 'Anchored on floor · Walk around',
-        status_landscape_immersive: 'Immersive view · Rotate upright for card',
-        status_camera_denied: 'Camera blocked',
-        status_publishing: 'Publishing...',
+        radar_ready: 'GPS active · 200 m radius',
+        radar_denied: 'Enable GPS to discover nearby places',
+        radar_empty: 'No places nearby yet. Tap + to create the first one.',
+        refresh: 'Refresh',
+        org_tagline: '«The open sphere of places»',
+        org_desc: 'Open registry of architectural volumes and heritage at real scale in physical space.',
+        copy_email: 'Copy',
+        email_copied: 'Email copied',
+        legend_memoria: 'Heritage',
+        legend_vision: 'New creation',
+        legend_comercial: 'Sponsored term',
+        explore: 'Explore',
+        status_camera_denied: 'Camera unavailable · Spatial view active',
+        status_camera_error: 'Could not start camera in this browser',
+        status_camera_tap: 'Tap «Enable camera» if background is dark',
+        status_xr_active: '6DoF spatial mode active',
+        status_adjust_mode: 'Ground adjust · 1 finger slides · 2 fingers scale/rotate',
+        status_anchored_ok: 'Anchored to ground · Walk around freely',
+        status_loading_model: 'Loading 3D volume...',
+        status_model_ready: 'Place support point on the ground and tap Anchor',
+        status_invalid_glb: 'Selected file is not a valid .glb',
+        status_byos_invalid: 'External link must point to a valid .glb file',
+        status_file_too_heavy: 'File too large (> 8 MB) · Use external BYOS link',
+        status_stripping: 'Optimizing geometry for open cloud...',
+        status_publishing: 'Publishing place...',
         status_published: 'Published & link copied',
         status_copied: 'Link copied',
-        status_maquette_converted: 'Converted to portable maquette · Vision (Amber)',
-        status_maquette_shared: 'Portable maquette link copied',
-        status_email_copied: 'Email copied',
-        status_voted: 'Rating saved',
-        status_vote_updated: 'Rating updated',
-        status_reported: 'Notice recorded',
-        status_report_updated: 'Notice updated',
-        status_report_removed: 'Notice removed',
-        status_reclassified_vision: 'Reclassified to Vision by community consensus',
-        status_hidden_by_community: 'Removed from radar by community consensus',
-        status_file_too_large: 'File too large (max 8 MB)',
-        status_invalid_glb: 'Invalid .glb file',
-        status_invalid_byos: 'BYOS URL must be https://.../*.glb',
-        status_load_error: 'Failed to load .glb',
-        status_save_error: 'Save error',
-        status_solid_on: 'Solid volume',
-        status_solid_off: 'Translucent soul',
-        status_real_textures: 'Real materials (BYOS)',
-        placeholder_title: 'Title',
-        placeholder_desc: 'Brief context',
-        placeholder_link: 'https://en.wikipedia.org/wiki/...',
-        placeholder_byos: 'BYOS: https://your-server.org/model.glb'
+        status_voted: 'Rating recorded',
+        status_vote_error: 'Could not save rating',
+        status_memoria_scaled: 'Scale altered: classified as Vision',
+        status_not_found: 'Place not found or expired',
+        status_load_error: 'Could not load 3D model',
+        status_report_saved: 'Report recorded · Thank you for caring for the sphere',
+        status_report_removed: 'Report removed',
+        status_report_error: 'Could not update report',
+        report_prompt: 'Community notices',
+        done_btn: 'Back',
+        report_reason_inappropriate: 'Inappropriate or offensive content',
+        report_reason_accuracy: 'Incorrect location or historical accuracy',
+        report_reason_copyright: 'Copyright issues or commercial spam',
+        ar_compat_notice: 'This device or browser lacks WebXR / ARCore required for full 3D spatial immersion. You can explore the volume on screen.',
+        day_singular: 'day',
+        days_plural: 'days',
+        votes_singular: 'vote',
+        votes_plural: 'votes'
     }
 };
-
-function detectInitialLanguage() {
-    try {
-        const saved = localStorage.getItem(LANG_STORAGE_KEY);
-        if (saved === 'es' || saved === 'en') return saved;
-    } catch (_) {}
-
-    const navLang = (navigator.languages?.[0] || navigator.language || 'en').toLowerCase();
-    return navLang.startsWith('es') ? 'es' : 'en';
-}
 
 const state = {
-    lang: detectInitialLanguage(),
-    mode: 'idle', // 'idle' | 'placing_new' | 'placing_support' | 'viewing'
-    pendingFile: null,
-    pendingBlobUrl: null,
-    localDraftAnchor: null,
-    activeAnchor: null,
-    initialScaleOnOpen: 1.0,
-    scaleModifiedByUser: false,
-    convertedFromMemoriaToMaquette: false,
-    isCreatorPreview: false,
+    lang: 'es',
+    mode: 'explore', // 'explore' | 'adjust' | 'walk'
+    isSolid: false,
     selectedCategory: 'vision',
     commercialDays: 30,
-    solidDepthMode: false,
-    supportLocked: false,
-    floorAimLocked: false,
-    detectedFloorY: null,
-    snapToNextDetectedFloor: false,
+    pendingFile: null,
+    activeAnchor: null,
+    plannedGeo: null,
+    scaleMultiplier: 1.0,
+    baseModelSize: new THREE.Vector3(1, 1, 1),
+    dimensionFadeAlpha: 0,
+    dimensionFadeTimeout: null,
+    scaleGestureActive: false,
+    userVotes: {},
+    userReports: {},
+    ratingDrawerOpen: false,
+    reportDrawerOpen: false,
+    deviceId: '',
+    gps: { lat: 0, lng: 0, ready: false, error: null },
+    headingRad: 0,
     cameraStream: null,
-    cameraPermissionDenied: false,
-    xrSupported: false,
-    xrActive: false,
+    cameraReady: false,
     xrSession: null,
-    userDisabledXr: false,
-    xrInterruptedBySystem: false,
-    needsRelocalization: false,
-    lastCameraRelDistance: 2.4,
-    isLandscapeImmersive: false,
-    isScalingGesture: false,
-    gps: { lat: 37.1773, lng: -3.5986, alt: 0, accuracy: null, ready: false },
-    smoothedGps: null,
-    pose: {
-        x: 0,
-        y: 2.5,
-        z: -DEFAULT_FLOOR_DROP_METERS,
+    xrRefSpace: null,
+    xrViewerSpace: null,
+    xrHitTestSource: null,
+    xrHasHitPose: false,
+    anchorPose: {
+        lat: 0,
+        lng: 0,
+        alt: 0,
         azimut: 0,
-        scale: 1.0
-    },
-    worldOriginGps: null,
-    userLocalOffset: { east: 0, north: 0, up: 0 },
-    manualWalkOffset: { east: 0, north: 0, up: 0 },
-    manualCameraYaw: 0,
-    hasGyroData: false,
-    arNoticeDismissed: false
-};
-
-const SOUL_PALETTE = {
-    memoria: {
-        coreHex: 0xCCE6EB,
-        solidHex: 0x89B6C0,
-        edgeHex: 0x132E36,
-        emissiveHex: 0x1D3B44,
-        ringHex: 0x2F6F78,
-        dimLineHex: 0x9CE7F0
-    },
-    vision: {
-        coreHex: 0xF9EED8,
-        solidHex: 0xD8B474,
-        edgeHex: 0x3D2D10,
-        emissiveHex: 0x3A2C12,
-        ringHex: 0xC98821,
-        dimLineHex: 0xFBE094
-    },
-    comercial: {
-        coreHex: 0xF9DDD7,
-        solidHex: 0xDC8B7E,
-        edgeHex: 0x4A1B14,
-        emissiveHex: 0x421A13,
-        ringHex: 0xD95B49,
-        dimLineHex: 0xFFB7AB
+        scale: 1.0,
+        offsetX: 0,
+        offsetY: -0.95,
+        offsetZ: -2.4,
+        rotY: 0,
+        worldPos: new THREE.Vector3(0, -0.95, -2.4),
+        isWorldLocked: false
     }
 };
 
-function formatArchitecturalScaleRatio(scaleValue) {
-    if (!Number.isFinite(scaleValue) || scaleValue <= 0) return '1:1';
-    if (Math.abs(scaleValue - 1) < 0.03) return '1:1';
-    if (scaleValue < 1) {
-        const denom = Math.max(2, Math.round(1 / scaleValue));
-        return `1:${denom}`;
-    }
-    const mult = scaleValue < 10 ? Number(scaleValue.toFixed(1)) : Math.round(scaleValue);
-    return `${mult}:1`;
+let scene, camera, renderer, anchorPivot, supportReticle, groundAnchorCircle, currentModelWrapper = null;
+let statusTimeout = null;
+let arCompatTimer = null;
+let mapPlan = null;
+
+function t(key) {
+    return (I18N[state.lang] && I18N[state.lang][key]) || I18N.es[key] || key;
 }
 
-function updateScaleBadgeUI() {
-    const scaleBadge = document.getElementById('anchorScaleBadge');
-    if (!scaleBadge) return;
-    const ratio = formatArchitecturalScaleRatio(state.pose.scale);
-    if (ratio === '1:1') {
-        scaleBadge.classList.add('hidden');
+function getOrCreateDeviceId() {
+    let id = localStorage.getItem('locusphere_device_id');
+    if (!id) {
+        id = (crypto && crypto.randomUUID)
+            ? crypto.randomUUID()
+            : 'dev-' + Math.random().toString(36).slice(2) + Date.now().toString(36);
+        localStorage.setItem('locusphere_device_id', id);
+    }
+    return id;
+}
+
+function loadUserVotes() {
+    try {
+        const raw = localStorage.getItem('locusphere_votes_v1');
+        state.userVotes = raw ? JSON.parse(raw) : {};
+    } catch (_) {
+        state.userVotes = {};
+    }
+}
+
+function saveUserVote(anchorId, stars) {
+    state.userVotes[anchorId] = stars;
+    try {
+        localStorage.setItem('locusphere_votes_v1', JSON.stringify(state.userVotes));
+    } catch (_) {}
+}
+
+function loadUserReports() {
+    try {
+        const raw = localStorage.getItem('locusphere_reports_v2');
+        state.userReports = raw ? JSON.parse(raw) : {};
+    } catch (_) {
+        state.userReports = {};
+    }
+}
+
+function saveUserReportReason(anchorId, reason) {
+    if (!anchorId) return;
+    if (reason) {
+        state.userReports[anchorId] = reason;
     } else {
-        scaleBadge.textContent = ratio;
-        scaleBadge.classList.remove('hidden');
+        delete state.userReports[anchorId];
     }
+    try {
+        localStorage.setItem('locusphere_reports_v2', JSON.stringify(state.userReports));
+    } catch (_) {}
 }
 
-function handleUserScaleMutation() {
-    const base = state.initialScaleOnOpen || 1.0;
-    const relChange = Math.abs(state.pose.scale - base) / Math.max(0.0001, base);
-    if (relChange < 0.03) return;
-
-    state.scaleModifiedByUser = true;
-
-    // Si es un volumen de Memoria (Azul 1:1) y el usuario cambia su escala,
-    // se convierte automáticamente en una Maqueta Portátil de capa Visión (Ámbar) sin ubicación fija.
-    if (state.activeAnchor && state.activeAnchor.categoria === 'memoria') {
-        state.activeAnchor.categoria = 'vision';
-        state.activeAnchor.lat = 0;
-        state.activeAnchor.lng = 0;
-        state.convertedFromMemoriaToMaquette = true;
-
-        if (currentModelWrapper) {
-            applyTranslucentSoulStyle(
-                currentModelWrapper,
-                'vision',
-                state.activeAnchor,
-                isExternalByosAnchor(state.activeAnchor)
-            );
-        }
-        populateAnchorCardUI(state.activeAnchor, false);
-        showStatus(I18N[state.lang].status_maquette_converted);
-    } else if (state.localDraftAnchor && state.selectedCategory === 'memoria') {
-        state.selectedCategory = 'vision';
-        state.localDraftAnchor.categoria = 'vision';
-        document.querySelectorAll('.cat-option').forEach((o) => {
-            o.classList.toggle('selected', o.dataset.cat === 'vision');
-        });
-        if (currentModelWrapper) {
-            applyTranslucentSoulStyle(currentModelWrapper, 'vision', 1.0, false);
-        }
-        populateAnchorCardUI(state.localDraftAnchor, true);
-        showStatus(I18N[state.lang].status_maquette_converted);
-    }
-
-    updateScaleBadgeUI();
+function showStatus(msg, duration = 2800) {
+    const pill = document.getElementById('statusPill');
+    if (!pill) return;
+    pill.textContent = msg;
+    pill.classList.remove('hidden');
+    pill.style.opacity = '1';
+    clearTimeout(statusTimeout);
+    statusTimeout = setTimeout(() => {
+        pill.style.opacity = '0';
+        setTimeout(() => pill.classList.add('hidden'), 360);
+    }, duration);
 }
 
-function hasActiveModelInScene() {
-    return Boolean(currentModelWrapper || state.activeAnchor || state.localDraftAnchor);
-}
+/* =========================================================
+   AVISO DE COMPATIBILIDAD WEBXR / ARCORE (NO INTRUSIVO)
+   ========================================================= */
 
-function syncHeaderLayoutState() {
-    const exploring = state.mode !== 'idle' || Boolean(state.activeAnchor || state.localDraftAnchor);
-    document.body.classList.toggle('is-exploring', exploring);
-}
-
-function setImmersiveLandscape(active) {
-    const next = Boolean(active);
-    if (state.isLandscapeImmersive === next) return;
-    state.isLandscapeImmersive = next;
-    document.body.classList.toggle('immersive-landscape', next);
-
-    if (next) {
-        closeRatingPickerDrawer();
-        closeReportPickerDrawer();
-        hideDimensionsImmediately();
-        if (state.mode === 'viewing' && (state.activeAnchor || state.localDraftAnchor)) {
-            showStatus(I18N[state.lang].status_landscape_immersive);
-        }
-    }
-    updateArCompatibilityNotice();
-}
-
-function updateArCompatibilityNotice() {
+async function checkAndShowArCompatNotice() {
+    if (isDesktopStudioDevice()) return;
     const banner = document.getElementById('arCompatBanner');
     if (!banner) return;
 
-    if (state.arNoticeDismissed || state.isLandscapeImmersive || state.xrActive) {
-        banner.classList.add('hidden');
-        return;
-    }
-
-    if (!state.xrSupported) {
-        banner.classList.remove('hidden');
-    } else {
-        banner.classList.add('hidden');
-    }
-}
-
-/* ==========================================
-   VALIDACIÓN BINARIA .GLB Y BYOS EXTERNO
-   ========================================== */
-
-async function validateGlbFile(file) {
-    if (!file) return { ok: false, reason: 'invalid' };
-    if (!file.name.toLowerCase().endsWith('.glb')) {
-        return { ok: false, reason: 'invalid' };
-    }
-    if (file.size > MAX_HOSTED_RAW_BYTES) {
-        return { ok: false, reason: 'too_large' };
-    }
     try {
-        const headerBuf = await file.slice(0, 4).arrayBuffer();
-        const view = new DataView(headerBuf);
-        if (view.byteLength < 4 || view.getUint32(0, true) !== 0x46546C67) {
-            return { ok: false, reason: 'invalid' };
+        if (sessionStorage.getItem('locusphere_ar_notice_dismissed') === '1') return;
+    } catch (_) {}
+
+    let isArSupported = false;
+    if (navigator.xr && typeof navigator.xr.isSessionSupported === 'function') {
+        try {
+            isArSupported = await navigator.xr.isSessionSupported('immersive-ar');
+        } catch (_) {
+            isArSupported = false;
         }
-    } catch (_) {
-        return { ok: false, reason: 'invalid' };
     }
-    return { ok: true };
+
+    if (isArSupported) return;
+
+    const textEl = document.getElementById('arCompatText');
+    if (textEl) textEl.textContent = t('ar_compat_notice');
+
+    banner.classList.remove('hidden');
+
+    clearTimeout(arCompatTimer);
+    arCompatTimer = setTimeout(() => {
+        banner.classList.add('hidden');
+    }, 9500);
 }
 
-function isValidHttpsGlbUrl(rawUrl) {
-    if (!rawUrl || typeof rawUrl !== 'string') return false;
+function dismissArCompatNotice() {
+    const banner = document.getElementById('arCompatBanner');
+    if (banner) banner.classList.add('hidden');
+    clearTimeout(arCompatTimer);
     try {
-        const parsed = new URL(rawUrl.trim());
-        if (parsed.protocol !== 'https:') return false;
-        return parsed.pathname.toLowerCase().endsWith('.glb');
+        sessionStorage.setItem('locusphere_ar_notice_dismissed', '1');
+    } catch (_) {}
+}
+
+/* =========================================================
+   GESTIÓN DE ORIENTACIÓN (SOLO MÓVIL APAISADO INMERSIVO)
+   ========================================================= */
+
+function syncOrientationLayout() {
+    const isLandscape = window.innerWidth > window.innerHeight;
+    const isCoarsePointer = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+    const isShortScreen = window.innerHeight <= 500;
+    const isMobileLandscape = isLandscape && isCoarsePointer && isShortScreen;
+
+    document.body.classList.toggle('immersive-landscape', isMobileLandscape);
+
+    if (isMobileLandscape) {
+        ['classifyModal', 'radarModal', 'infoModal', 'aiLauncherModal'].forEach((id) => {
+            document.getElementById(id)?.classList.add('hidden');
+        });
+    }
+}
+
+/* =========================================================
+   CÁMARA TRASERA SIEMPRE ACTIVA (EN MÓVIL)
+   ========================================================= */
+
+async function startCameraStream() {
+    if (isDesktopStudioDevice()) return false;
+
+    const videoEl = document.getElementById('bg-camera');
+    const fallbackEl = document.getElementById('cameraFallback');
+    const wakeBtn = document.getElementById('btnWakeCamera');
+
+    if (state.xrSession) return true;
+
+    if (state.cameraStream && state.cameraStream.active) {
+        if (videoEl && videoEl.paused) {
+            try { await videoEl.play(); } catch (_) {}
+        }
+        return true;
+    }
+
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        fallbackEl?.classList.remove('hidden');
+        showStatus(t('status_camera_denied'), 3200);
+        return false;
+    }
+
+    const constraintsList = [
+        { video: { facingMode: { exact: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false },
+        { video: { facingMode: { ideal: 'environment' } }, audio: false },
+        { video: true, audio: false }
+    ];
+
+    let stream = null;
+    for (const constraints of constraintsList) {
+        try {
+            stream = await navigator.mediaDevices.getUserMedia(constraints);
+            if (stream) break;
+        } catch (_) {}
+    }
+
+    if (!stream) {
+        fallbackEl?.classList.remove('hidden');
+        showStatus(t('status_camera_denied'), 3200);
+        return false;
+    }
+
+    state.cameraStream = stream;
+    if (videoEl) {
+        videoEl.srcObject = stream;
+        videoEl.setAttribute('playsinline', '');
+        videoEl.setAttribute('webkit-playsinline', '');
+        videoEl.muted = true;
+        try {
+            await videoEl.play();
+            state.cameraReady = true;
+            fallbackEl?.classList.add('hidden');
+            wakeBtn?.classList.add('hidden');
+            return true;
+        } catch (_) {
+            wakeBtn?.classList.remove('hidden');
+            showStatus(t('status_camera_tap'), 3400);
+            return false;
+        }
+    }
+    return false;
+}
+
+/* =========================================================
+   ESCENA THREE.JS + WEBXR 6DOF + PUNTO DE APOYO EN EL SUELO
+   ========================================================= */
+
+function initThreeScene() {
+    const container = document.getElementById('canvas-container');
+    scene = new THREE.Scene();
+
+    camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.05, 500);
+    camera.position.set(0, 1.6, 0);
+
+    renderer = new THREE.WebGLRenderer({
+        antialias: true,
+        alpha: true,
+        powerPreference: 'high-performance'
+    });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.xr.enabled = true;
+    container.appendChild(renderer.domElement);
+
+    const hemiLight = new THREE.HemisphereLight(0xF6FAFF, 0x3A4A5A, 1.15);
+    scene.add(hemiLight);
+
+    const dirLight = new THREE.DirectionalLight(0xFFFDF8, 1.0);
+    dirLight.position.set(5, 12, 7);
+    scene.add(dirLight);
+
+    anchorPivot = new THREE.Group();
+    scene.add(anchorPivot);
+
+    supportReticle = buildGroundSupportReticle();
+    supportReticle.visible = false;
+    anchorPivot.add(supportReticle);
+
+    groundAnchorCircle = buildGroundAnchorCircle();
+    groundAnchorCircle.visible = false;
+    anchorPivot.add(groundAnchorCircle);
+
+    syncPivotFromTopographicPose();
+
+    window.addEventListener('resize', () => {
+        if (!renderer.xr.isPresenting) {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        }
+        syncOrientationLayout();
+    });
+
+    window.addEventListener('orientationchange', () => {
+        setTimeout(() => {
+            if (!renderer.xr.isPresenting) {
+                camera.aspect = window.innerWidth / window.innerHeight;
+                camera.updateProjectionMatrix();
+                renderer.setSize(window.innerWidth, window.innerHeight);
+            }
+            syncOrientationLayout();
+        }, 120);
+    });
+
+    renderer.setAnimationLoop(renderLoop);
+}
+
+function buildGroundSupportReticle() {
+    const group = new THREE.Group();
+
+    const outerRing = new THREE.Mesh(
+        new THREE.RingGeometry(0.46, 0.50, 64),
+        new THREE.MeshBasicMaterial({
+            color: 0xFFFFFF,
+            transparent: true,
+            opacity: 0.78,
+            side: THREE.DoubleSide
+        })
+    );
+    outerRing.rotation.x = -Math.PI / 2;
+
+    const innerRing = new THREE.Mesh(
+        new THREE.RingGeometry(0.14, 0.165, 48),
+        new THREE.MeshBasicMaterial({
+            color: 0x5EEAD4,
+            transparent: true,
+            opacity: 0.90,
+            side: THREE.DoubleSide
+        })
+    );
+    innerRing.rotation.x = -Math.PI / 2;
+
+    const crossMat = new THREE.LineBasicMaterial({
+        color: 0xFFFFFF,
+        transparent: true,
+        opacity: 0.72
+    });
+    const crossPoints = [
+        new THREE.Vector3(-0.34, 0.004, 0),
+        new THREE.Vector3(0.34, 0.004, 0),
+        new THREE.Vector3(0, 0.004, -0.34),
+        new THREE.Vector3(0, 0.004, 0.34)
+    ];
+    const crossGeom = new THREE.BufferGeometry().setFromPoints(crossPoints);
+    const crossLines = new THREE.LineSegments(crossGeom, crossMat);
+
+    group.add(outerRing, innerRing, crossLines);
+    return group;
+}
+
+function buildGroundAnchorCircle() {
+    const group = new THREE.Group();
+
+    const outerRing = new THREE.Mesh(
+        new THREE.RingGeometry(0.985, 1.015, 72),
+        new THREE.MeshBasicMaterial({
+            color: SOUL_PALETTE.vision.hex,
+            transparent: true,
+            opacity: 0,
+            side: THREE.DoubleSide,
+            depthWrite: false
+        })
+    );
+    outerRing.rotation.x = -Math.PI / 2;
+    outerRing.position.y = 0.004;
+
+    const innerRing = new THREE.Mesh(
+        new THREE.RingGeometry(0.905, 0.922, 72),
+        new THREE.MeshBasicMaterial({
+            color: 0xFFFFFF,
+            transparent: true,
+            opacity: 0,
+            side: THREE.DoubleSide,
+            depthWrite: false
+        })
+    );
+    innerRing.rotation.x = -Math.PI / 2;
+    innerRing.position.y = 0.005;
+
+    group.userData = {
+        outerMat: outerRing.material,
+        innerMat: innerRing.material,
+        fadeAlpha: 0,
+        lastActiveTime: 0
+    };
+
+    group.add(outerRing, innerRing);
+    return group;
+}
+
+function updateGroundAnchorCircleGeometry() {
+    if (!groundAnchorCircle || !currentModelWrapper) return;
+    const baseRadius = Math.max(
+        0.55,
+        Math.hypot(state.baseModelSize.x, state.baseModelSize.z) * 0.56
+    );
+    groundAnchorCircle.scale.set(baseRadius, 1, baseRadius);
+}
+
+function pulseGroundAnchorCircle(category) {
+    if (!groundAnchorCircle || !currentModelWrapper) return;
+    const catKey = category || state.selectedCategory || 'vision';
+    const palette = SOUL_PALETTE[catKey] || SOUL_PALETTE.vision;
+    const ud = groundAnchorCircle.userData;
+
+    ud.outerMat.color.setHex(palette.hex);
+    ud.lastActiveTime = performance.now();
+    ud.fadeAlpha = 1.0;
+    groundAnchorCircle.visible = true;
+}
+
+function updateGroundAnchorCircleFade(now) {
+    if (!groundAnchorCircle || !groundAnchorCircle.visible) return;
+    const ud = groundAnchorCircle.userData;
+    const elapsed = (now - ud.lastActiveTime) / 1000;
+
+    if (state.mode === 'adjust') {
+        ud.fadeAlpha = 1.0;
+    } else if (elapsed > 3.2) {
+        ud.fadeAlpha = Math.max(0, 1 - (elapsed - 3.2) / 1.8);
+    }
+
+    ud.outerMat.opacity = 0.62 * ud.fadeAlpha;
+    ud.innerMat.opacity = 0.34 * ud.fadeAlpha;
+
+    if (ud.fadeAlpha <= 0.005 && state.mode !== 'adjust') {
+        groundAnchorCircle.visible = false;
+    }
+}
+
+/* =========================================================
+   COTAS LUMINOSAS INTEGRALES (EMERGEN SOLO AL ESCALAR)
+   ========================================================= */
+
+function formatMetricMeters(meters) {
+    const val = Math.max(0.01, Number(meters) || 0);
+    if (val >= 10) return `${val.toFixed(1)} m`;
+    return `${val.toFixed(2)} m`;
+}
+
+function triggerScaleDimensions(category) {
+    if (!currentModelWrapper) return;
+    const layer = document.getElementById('dimensionLabelsLayer');
+    if (!layer) return;
+
+    const catKey = category || state.selectedCategory || 'vision';
+    ['dimBadgeW', 'dimBadgeD', 'dimBadgeH'].forEach((id) => {
+        const el = document.getElementById(id);
+        if (el) el.dataset.category = catKey;
+    });
+
+    state.dimensionFadeAlpha = 1;
+    layer.classList.remove('hidden');
+    requestAnimationFrame(() => {
+        layer.classList.add('is-visible');
+    });
+
+    clearTimeout(state.dimensionFadeTimeout);
+    if (!state.scaleGestureActive) {
+        state.dimensionFadeTimeout = setTimeout(() => {
+            fadeOutScaleDimensions();
+        }, 2000);
+    }
+}
+
+function fadeOutScaleDimensions() {
+    const layer = document.getElementById('dimensionLabelsLayer');
+    if (!layer) return;
+    layer.classList.remove('is-visible');
+    state.dimensionFadeAlpha = 0;
+    clearTimeout(state.dimensionFadeTimeout);
+    state.dimensionFadeTimeout = setTimeout(() => {
+        if (state.dimensionFadeAlpha === 0) {
+            layer.classList.add('hidden');
+        }
+    }, 360);
+}
+
+function projectWorldPointToScreen(worldVec, activeCam) {
+    const projected = worldVec.clone().project(activeCam);
+    if (projected.z > 1) return null;
+    const x = (projected.x * 0.5 + 0.5) * window.innerWidth;
+    const y = (-projected.y * 0.5 + 0.5) * window.innerHeight;
+    return { x, y };
+}
+
+function updateScaleDimensionsFrame(activeCam) {
+    const layer = document.getElementById('dimensionLabelsLayer');
+    if (!layer || layer.classList.contains('hidden') || !currentModelWrapper || !anchorPivot) return;
+
+    const s = state.scaleMultiplier;
+    const w = state.baseModelSize.x * s;
+    const h = state.baseModelSize.y * s;
+    const d = state.baseModelSize.z * s;
+
+    const badgeW = document.getElementById('dimBadgeW');
+    const badgeD = document.getElementById('dimBadgeD');
+    const badgeH = document.getElementById('dimBadgeH');
+    if (!badgeW || !badgeD || !badgeH) return;
+
+    badgeW.textContent = formatMetricMeters(w);
+    badgeD.textContent = formatMetricMeters(d);
+    badgeH.textContent = formatMetricMeters(h);
+
+    const halfW = state.baseModelSize.x * 0.5;
+    const halfD = state.baseModelSize.z * 0.5;
+    const fullH = state.baseModelSize.y;
+
+    const localW = new THREE.Vector3(0, 0.03, halfD + 0.08);
+    const localD = new THREE.Vector3(halfW + 0.08, 0.03, 0);
+    const localH = new THREE.Vector3(halfW + 0.08, fullH * 0.52, halfD + 0.04);
+
+    anchorPivot.updateMatrixWorld(true);
+    const screenW = projectWorldPointToScreen(localW.applyMatrix4(anchorPivot.matrixWorld), activeCam);
+    const screenD = projectWorldPointToScreen(localD.applyMatrix4(anchorPivot.matrixWorld), activeCam);
+    const screenH = projectWorldPointToScreen(localH.applyMatrix4(anchorPivot.matrixWorld), activeCam);
+
+    const marginX = 48;
+    const marginTop = 76;
+    const marginBottom = 168;
+
+    const placeBadge = (el, pt) => {
+        if (!pt) {
+            el.style.opacity = '0';
+            return;
+        }
+        const cx = Math.max(marginX, Math.min(window.innerWidth - marginX, pt.x));
+        const cy = Math.max(marginTop, Math.min(window.innerHeight - marginBottom, pt.y));
+        el.style.opacity = '1';
+        el.style.transform = `translate3d(${cx.toFixed(1)}px, ${cy.toFixed(1)}px, 0) translate(-50%, -50%)`;
+    };
+
+    placeBadge(badgeW, screenW);
+    placeBadge(badgeD, screenD);
+    placeBadge(badgeH, screenH);
+}
+
+/* =========================================================
+   WEBXR 6DOF + HIT-TEST AUTOMÁTICO EN EL SUELO
+   ========================================================= */
+
+async function startWebXRSessionIfSupported() {
+    if (isDesktopStudioDevice()) return false;
+    if (state.xrSession || !navigator.xr || !navigator.xr.isSessionSupported) return false;
+
+    try {
+        const supported = await navigator.xr.isSessionSupported('immersive-ar');
+        if (!supported) return false;
+
+        const overlayRoot = document.getElementById('xr-overlay-root') || document.body;
+        const session = await navigator.xr.requestSession('immersive-ar', {
+            requiredFeatures: ['local'],
+            optionalFeatures: ['hit-test', 'dom-overlay'],
+            domOverlay: { root: overlayRoot }
+        });
+
+        state.xrSession = session;
+        document.body.classList.add('xr-session-active');
+
+        if (state.cameraStream) {
+            state.cameraStream.getTracks().forEach((tr) => tr.stop());
+            state.cameraStream = null;
+        }
+
+        renderer.xr.setReferenceSpaceType('local');
+        await renderer.xr.setSession(session);
+
+        state.xrRefSpace = await session.requestReferenceSpace('local');
+        state.xrViewerSpace = await session.requestReferenceSpace('viewer');
+
+        if (session.requestHitTestSource) {
+            try {
+                state.xrHitTestSource = await session.requestHitTestSource({ space: state.xrViewerSpace });
+            } catch (_) {
+                state.xrHitTestSource = null;
+            }
+        }
+
+        session.addEventListener('end', () => {
+            state.xrSession = null;
+            state.xrRefSpace = null;
+            state.xrViewerSpace = null;
+            state.xrHitTestSource = null;
+            state.xrHasHitPose = false;
+            document.body.classList.remove('xr-session-active');
+            startCameraStream();
+        });
+
+        showStatus(t('status_xr_active'), 2400);
+        return true;
     } catch (_) {
         return false;
     }
 }
 
-function isExternalByosAnchor(anchor) {
-    if (!anchor) return false;
-    if (anchor.es_externo === true) return true;
-    if (typeof anchor.url_modelo === 'string' && !anchor.url_modelo.includes(SUPABASE_URL)) {
-        return true;
+function syncPivotFromTopographicPose() {
+    if (!anchorPivot) return;
+    if (state.xrSession && state.anchorPose.isWorldLocked) {
+        anchorPivot.position.copy(state.anchorPose.worldPos);
+    } else if (!state.xrSession) {
+        anchorPivot.position.set(
+            state.anchorPose.offsetX,
+            state.anchorPose.offsetY,
+            state.anchorPose.offsetZ
+        );
     }
-    return false;
+    anchorPivot.rotation.y = state.anchorPose.rotY;
+    anchorPivot.scale.setScalar(state.scaleMultiplier);
 }
 
-/* ==========================================
-   VITALIDAD Y OCLUSIÓN DE PROFUNDIDAD 3D
-   ========================================== */
-
-function computeVitalFactor(anchor) {
-    if (!anchor) return 1.0;
-
-    if (anchor.expira_en) {
-        const expMs = new Date(anchor.expira_en).getTime();
-        if (!Number.isNaN(expMs)) {
-            const msLeft = Math.max(0, expMs - Date.now());
-            const inferredDays = anchor.duracion_dias || (msLeft > 31 * 86400000 ? 365 : 30);
-            const totalMs = Math.max(1, inferredDays * 24 * 60 * 60 * 1000);
-            const remainingRatio = Math.min(1, msLeft / totalMs);
-            if (remainingRatio > 0.30) {
-                const t = (remainingRatio - 0.30) / 0.70;
-                return 0.82 + 0.18 * t;
+function renderLoop(timestamp, frame) {
+    if (frame && state.xrSession && state.xrRefSpace) {
+        if (state.mode === 'adjust' && state.xrHitTestSource) {
+            const hitResults = frame.getHitTestResults(state.xrHitTestSource);
+            if (hitResults && hitResults.length > 0) {
+                const hitPose = hitResults[0].getPose(state.xrRefSpace);
+                if (hitPose) {
+                    const p = hitPose.transform.position;
+                    state.anchorPose.worldPos.set(p.x, p.y, p.z);
+                    state.anchorPose.isWorldLocked = true;
+                    state.xrHasHitPose = true;
+                    anchorPivot.position.copy(state.anchorPose.worldPos);
+                }
             }
-            const t = remainingRatio / 0.30;
-            return 0.25 + 0.57 * Math.pow(t, 1.25);
         }
     }
 
-    const votes = Math.max(0, anchor.estrellas_votos || 0);
-    if (votes === 0) {
-        return 0.72;
+    if (supportReticle && supportReticle.visible) {
+        const pulse = 1 + Math.sin((timestamp || 0) * 0.005) * 0.04;
+        supportReticle.scale.set(pulse, 1, pulse);
     }
 
-    const avg = Math.min(5, Math.max(1, (anchor.estrellas_suma || 0) / votes));
-    const qualityFactor = 0.68 + 0.32 * ((avg - 1) / 4);
-    const consensusWeight = Math.min(1, votes / MIN_VOTES_FOR_FULL_VITALITY);
-    return 0.70 + (qualityFactor - 0.70) * (0.45 + 0.55 * consensusWeight);
+    updateGroundAnchorCircleFade(timestamp || performance.now());
+
+    const activeCam = renderer.xr.isPresenting ? renderer.xr.getCamera() : camera;
+    updateScaleDimensionsFrame(activeCam);
+
+    renderer.render(scene, camera);
 }
 
-function createSoulCoreMaterial(category, vitalFactor = 1.0, solidMode = false) {
-    const pal = SOUL_PALETTE[category] || SOUL_PALETTE.vision;
-    const v = Math.min(1, Math.max(0.30, vitalFactor));
+/* =========================================================
+   MOTOR DE APOYO EN EL SUELO (Y = 0) Y MATERIALIDAD
+   ========================================================= */
 
-    return new THREE.ShaderMaterial({
-        transparent: true,
-        depthTest: true,
-        depthWrite: true,
-        polygonOffset: true,
-        polygonOffsetFactor: 1,
-        polygonOffsetUnits: 1,
-        side: THREE.FrontSide,
-        uniforms: {
-            uCoreColor: { value: new THREE.Color(solidMode ? pal.solidHex : pal.coreHex) },
-            uEdgeColor: { value: new THREE.Color(pal.edgeHex) },
-            uEmissiveColor: { value: new THREE.Color(pal.emissiveHex) },
-            uLightDir: { value: new THREE.Vector3(0.45, 0.82, 0.35).normalize() },
-            uVital: { value: v },
-            uSolidMode: { value: solidMode ? 1.0 : 0.0 }
-        },
-        vertexShader: /* glsl */ `
-            varying vec3 vNormalView;
-            varying vec3 vNormalWorld;
-            varying vec3 vViewPosition;
-            void main() {
-                vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
-                vViewPosition = -mvPosition.xyz;
-                vNormalView = normalize(normalMatrix * normal);
-                vNormalWorld = normalize(mat3(modelMatrix) * normal);
-                gl_Position = projectionMatrix * mvPosition;
+function prepareModelAtGroundOrigin(modelScene) {
+    const wrapper = new THREE.Group();
+    wrapper.add(modelScene);
+
+    modelScene.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(modelScene);
+
+    if (!box.isEmpty()) {
+        const center = new THREE.Vector3();
+        box.getCenter(center);
+
+        modelScene.position.x -= center.x;
+        modelScene.position.z -= center.z;
+        modelScene.position.y -= box.min.y;
+    }
+
+    modelScene.updateMatrixWorld(true);
+    const normalizedBox = new THREE.Box3().setFromObject(modelScene);
+    const size = new THREE.Vector3();
+    normalizedBox.getSize(size);
+    state.baseModelSize.set(
+        Math.max(0.05, size.x),
+        Math.max(0.05, size.y),
+        Math.max(0.05, size.z)
+    );
+
+    return wrapper;
+}
+
+function applyMaterialSoul(rootObject, category, solid) {
+    const palette = SOUL_PALETTE[category] || SOUL_PALETTE.vision;
+    rootObject.traverse((node) => {
+        if (!node.isMesh || !node.material) return;
+        const materials = Array.isArray(node.material) ? node.material : [node.material];
+        materials.forEach((mat) => {
+            if (!mat.userData.originalSaved) {
+                mat.userData.origColor = mat.color ? mat.color.clone() : new THREE.Color(0xffffff);
+                mat.userData.origOpacity = mat.opacity !== undefined ? mat.opacity : 1;
+                mat.userData.origTransparent = Boolean(mat.transparent);
+                mat.userData.origEmissive = mat.emissive ? mat.emissive.clone() : new THREE.Color(0x000000);
+                mat.userData.originalSaved = true;
             }
-        `,
-        fragmentShader: /* glsl */ `
-            uniform vec3 uCoreColor;
-            uniform vec3 uEdgeColor;
-            uniform vec3 uEmissiveColor;
-            uniform vec3 uLightDir;
-            uniform float uVital;
-            uniform float uSolidMode;
-            varying vec3 vNormalView;
-            varying vec3 vNormalWorld;
-            varying vec3 vViewPosition;
 
-            void main() {
-                vec3 normalV = normalize(vNormalView);
-                vec3 normalW = normalize(vNormalWorld);
-                vec3 viewDir = normalize(vViewPosition);
-
-                float sun = clamp(dot(normalW, uLightDir), 0.0, 1.0);
-                float hemi = 0.5 + 0.5 * normalW.y;
-                float shade = mix(0.62, 1.14, sun * 0.65 + hemi * 0.35);
-
-                float ndotv = clamp(abs(dot(normalV, viewDir)), 0.0, 1.0);
-                float fresnel = pow(1.0 - ndotv, 1.85);
-
-                vec3 litColor = uCoreColor * shade;
-                vec3 baseTint = mix(litColor, uEdgeColor, fresnel * 0.30) + uEmissiveColor * 0.10;
-
-                float alphaTranslucent = mix(0.46, 0.84, fresnel) * uVital;
-                float alphaSolid = mix(0.88, 0.98, fresnel);
-                float alpha = mix(alphaTranslucent, alphaSolid, uSolidMode);
-
-                gl_FragColor = vec4(baseTint, clamp(alpha, 0.28, 0.98));
+            if (solid) {
+                mat.color.copy(mat.userData.origColor);
+                mat.transparent = mat.userData.origTransparent;
+                mat.opacity = mat.userData.origOpacity;
+                if (mat.emissive) mat.emissive.copy(mat.userData.origEmissive);
+                mat.depthWrite = true;
+            } else {
+                mat.color.setHex(palette.hex).lerp(new THREE.Color(0xFFFFFF), 0.16);
+                mat.transparent = true;
+                mat.opacity = 0.64;
+                if (mat.emissive) {
+                    mat.emissive.setHex(palette.hex);
+                    mat.emissiveIntensity = 0.22;
+                }
+                mat.depthWrite = false;
             }
-        `
+            mat.needsUpdate = true;
+        });
     });
 }
 
-function buildFineDarkEdgeGroup(geometry, colorHex, opacity) {
-    const group = new THREE.Group();
-    group.userData.isSoulEdge = true;
-
-    const edgesGeo = new THREE.EdgesGeometry(geometry, 20);
-    const matPrimary = new THREE.LineBasicMaterial({
-        color: new THREE.Color(colorHex),
-        transparent: true,
-        opacity,
-        depthTest: true,
-        depthWrite: false
-    });
-
-    const mainLine = new THREE.LineSegments(edgesGeo, matPrimary);
-    mainLine.userData.isSoulEdge = true;
-    mainLine.renderOrder = 2;
-    group.add(mainLine);
-
-    return group;
+function mountModelInScene(gltfScene, category, solid = false) {
+    if (currentModelWrapper) {
+        anchorPivot.remove(currentModelWrapper);
+    }
+    currentModelWrapper = prepareModelAtGroundOrigin(gltfScene);
+    applyMaterialSoul(currentModelWrapper, category, solid);
+    anchorPivot.add(currentModelWrapper);
+    updateGroundAnchorCircleGeometry();
+    pulseGroundAnchorCircle(category);
+    mapPlan?.rebuildPlanMesh();
 }
 
-/* ==========================================
-   RETÍCULA DE SUELO (DESVANECE TRAS ANCLAR)
-   ========================================== */
-
-let groundCircleRig = null;
-let groundCircleFadeTimer = null;
-let groundCircleTargetAlpha = 1;
-let groundCircleFadeProgress = 1;
-
-function buildGroundAnchorCircle(radius = 1.25, category = 'vision') {
-    const pal = SOUL_PALETTE[category] || SOUL_PALETTE.vision;
-    const group = new THREE.Group();
-    group.userData.isGroundCircle = true;
-
-    const ringGeo = new THREE.RingGeometry(radius * 0.94, radius, 72);
-    ringGeo.rotateX(-Math.PI / 2);
-    const ringMat = new THREE.MeshBasicMaterial({
-        color: pal.ringHex,
-        transparent: true,
-        opacity: 0.90,
-        side: THREE.DoubleSide,
-        depthTest: true,
-        depthWrite: false
-    });
-    const outerRing = new THREE.Mesh(ringGeo, ringMat);
-    outerRing.position.y = 0.008;
-    outerRing.userData.isGroundCircle = true;
-    outerRing.userData.maxOpacity = 0.90;
-    group.add(outerRing);
-
-    const innerRingGeo = new THREE.RingGeometry(radius * 0.32, radius * 0.35, 48);
-    innerRingGeo.rotateX(-Math.PI / 2);
-    const innerRingMat = new THREE.MeshBasicMaterial({
-        color: pal.ringHex,
-        transparent: true,
-        opacity: 0.78,
-        side: THREE.DoubleSide,
-        depthTest: true,
-        depthWrite: false
-    });
-    const innerRing = new THREE.Mesh(innerRingGeo, innerRingMat);
-    innerRing.position.y = 0.009;
-    innerRing.userData.isGroundCircle = true;
-    innerRing.userData.maxOpacity = 0.78;
-    group.add(innerRing);
-
-    const discGeo = new THREE.CircleGeometry(radius * 0.94, 72);
-    discGeo.rotateX(-Math.PI / 2);
-    const discMat = new THREE.MeshBasicMaterial({
-        color: pal.ringHex,
-        transparent: true,
-        opacity: 0.16,
-        side: THREE.DoubleSide,
-        depthTest: true,
-        depthWrite: false
-    });
-    const innerDisc = new THREE.Mesh(discGeo, discMat);
-    innerDisc.position.y = 0.005;
-    innerDisc.userData.isGroundCircle = true;
-    innerDisc.userData.maxOpacity = 0.16;
-    group.add(innerDisc);
-
-    const crossPts = [
-        new THREE.Vector3(-radius * 0.45, 0.011, 0),
-        new THREE.Vector3(radius * 0.45, 0.011, 0),
-        new THREE.Vector3(0, 0.011, -radius * 0.45),
-        new THREE.Vector3(0, 0.011, radius * 0.45)
-    ];
-    const crossGeo = new THREE.BufferGeometry().setFromPoints(crossPts);
-    const crossMat = new THREE.LineBasicMaterial({
-        color: pal.ringHex,
-        transparent: true,
-        opacity: 0.88,
-        depthTest: true,
-        depthWrite: false
-    });
-    const cross = new THREE.LineSegments(crossGeo, crossMat);
-    cross.userData.isGroundCircle = true;
-    cross.userData.maxOpacity = 0.88;
-    group.add(cross);
-
-    return group;
+function updateScaleBadgeUI() {
+    const scaleBadge = document.getElementById('anchorScaleBadge');
+    if (!scaleBadge) return;
+    if (Math.abs(state.scaleMultiplier - 1.0) <= 0.04) {
+        scaleBadge.textContent = '1:1';
+        scaleBadge.classList.remove('hidden');
+    } else {
+        scaleBadge.textContent = `×${state.scaleMultiplier.toFixed(1)}`;
+        scaleBadge.classList.remove('hidden');
+    }
 }
 
-function showGroundCircleImmediately() {
-    clearTimeout(groundCircleFadeTimer);
-    groundCircleTargetAlpha = 1;
-    groundCircleFadeProgress = 1;
+/* =========================================================
+   FLUJO ÚNICO: INSERCIÓN -> AJUSTE EN SUELO -> ANCLAR
+   ========================================================= */
 
-    if (!groundCircleRig) return;
-    groundCircleRig.visible = true;
-    groundCircleRig.traverse((obj) => {
-        if (obj.userData?.isGroundCircle && obj.material) {
-            obj.material.opacity = obj.userData.maxOpacity ?? 0.85;
+function enterGroundAdjustMode() {
+    state.mode = 'adjust';
+    document.body.classList.add('is-exploring');
+
+    if (supportReticle) supportReticle.visible = true;
+    pulseGroundAnchorCircle(state.selectedCategory);
+    document.getElementById('supportReticleBadge')?.classList.remove('hidden');
+    document.getElementById('tactileHud')?.classList.remove('hidden');
+    document.getElementById('fabContainer')?.classList.add('hidden');
+    document.getElementById('anchorCard')?.classList.add('hidden');
+
+    mapPlan?.syncBadges();
+    showStatus(t('status_adjust_mode'), 2600);
+}
+
+function lockSupportAndEnterWalkMode() {
+    state.mode = 'walk';
+    document.body.classList.add('is-exploring');
+
+    if (supportReticle) supportReticle.visible = false;
+    pulseGroundAnchorCircle(state.selectedCategory);
+    document.getElementById('supportReticleBadge')?.classList.add('hidden');
+    document.getElementById('tactileHud')?.classList.add('hidden');
+    document.getElementById('fabContainer')?.classList.remove('hidden');
+
+    const card = document.getElementById('anchorCard');
+    if (card) {
+        card.classList.remove('hidden');
+        card.dataset.category = state.activeAnchor?.categoria || state.selectedCategory;
+    }
+
+    const cardAnchorBtn = document.getElementById('btnCardAnchor');
+    if (cardAnchorBtn) {
+        cardAnchorBtn.textContent = t('anchored_state');
+        cardAnchorBtn.classList.add('chip-btn-anchored');
+    }
+
+    if (!state.activeAnchor && state.pendingFile) {
+        const titleEl = document.getElementById('anchorTitle');
+        if (titleEl) {
+            titleEl.textContent = state.pendingFile.name.replace(/\.glb$/i, '') || t('untitled');
+        }
+        const badge = document.getElementById('anchorCategoryBadge');
+        if (badge) {
+            const pal = SOUL_PALETTE[state.selectedCategory] || SOUL_PALETTE.vision;
+            badge.textContent = state.lang === 'en' ? pal.labelEn : pal.labelEs;
+        }
+        updateScaleBadgeUI();
+        renderAnchorRatingUI(null);
+        renderAnchorReportUI(null);
+    }
+
+    mapPlan?.syncBadges();
+    showStatus(t('status_anchored_ok'), 2200);
+}
+
+function closeAnchorAndReset() {
+    if (currentModelWrapper) {
+        anchorPivot.remove(currentModelWrapper);
+        currentModelWrapper = null;
+    }
+    if (supportReticle) supportReticle.visible = false;
+    if (groundAnchorCircle) groundAnchorCircle.visible = false;
+
+    fadeOutScaleDimensions();
+
+    state.mode = 'explore';
+    state.pendingFile = null;
+    state.activeAnchor = null;
+    state.scaleMultiplier = 1.0;
+    state.ratingDrawerOpen = false;
+    state.reportDrawerOpen = false;
+    state.anchorPose.isWorldLocked = false;
+    state.anchorPose.offsetX = 0;
+    state.anchorPose.offsetY = -0.95;
+    state.anchorPose.offsetZ = -2.4;
+    state.anchorPose.rotY = 0;
+    syncPivotFromTopographicPose();
+
+    mapPlan?.resetGeo();
+    document.body.classList.remove('is-exploring');
+    document.getElementById('anchorCard')?.classList.add('hidden');
+    document.getElementById('ratingPickerDrawer')?.classList.add('hidden');
+    document.getElementById('reportPickerDrawer')?.classList.add('hidden');
+    document.getElementById('tactileHud')?.classList.add('hidden');
+    document.getElementById('supportReticleBadge')?.classList.add('hidden');
+    document.getElementById('fabContainer')?.classList.remove('hidden');
+}
+
+/* =========================================================
+   CONTROLES TÁCTILES SOBRE EL PLANO DEL SUELO
+   ========================================================= */
+
+function initTactileControls() {
+    const container = document.getElementById('canvas-container');
+    let isDraggingOne = false;
+    let lastX = 0, lastY = 0;
+    let initialPinchDist = 0;
+    let initialScale = 1.0;
+    let initialPinchAngle = 0;
+    let initialRotY = 0;
+
+    container.addEventListener('touchstart', (e) => {
+        if (!currentModelWrapper || state.mode !== 'adjust') return;
+        if (e.touches.length === 1) {
+            isDraggingOne = true;
+            state.scaleGestureActive = false;
+            lastX = e.touches[0].clientX;
+            lastY = e.touches[0].clientY;
+        } else if (e.touches.length === 2) {
+            isDraggingOne = false;
+            state.scaleGestureActive = true;
+            const dx = e.touches[1].clientX - e.touches[0].clientX;
+            const dy = e.touches[1].clientY - e.touches[0].clientY;
+            initialPinchDist = Math.hypot(dx, dy);
+            initialScale = state.scaleMultiplier;
+            initialPinchAngle = Math.atan2(dy, dx);
+            initialRotY = state.anchorPose.rotY;
+            triggerScaleDimensions();
+        }
+    }, { passive: true });
+
+    container.addEventListener('touchmove', (e) => {
+        if (!currentModelWrapper || state.mode !== 'adjust') return;
+
+        if (e.touches.length === 1 && isDraggingOne) {
+            const dx = e.touches[0].clientX - lastX;
+            const dy = e.touches[0].clientY - lastY;
+            lastX = e.touches[0].clientX;
+            lastY = e.touches[0].clientY;
+
+            const speed = 0.0045;
+            if (state.xrSession && state.anchorPose.isWorldLocked) {
+                state.anchorPose.worldPos.x += dx * speed;
+                state.anchorPose.worldPos.z += dy * speed;
+                anchorPivot.position.copy(state.anchorPose.worldPos);
+            } else {
+                state.anchorPose.offsetX += dx * speed;
+                state.anchorPose.offsetZ += dy * speed;
+                syncPivotFromTopographicPose();
+            }
+        } else if (e.touches.length === 2 && initialPinchDist > 0) {
+            const dx = e.touches[1].clientX - e.touches[0].clientX;
+            const dy = e.touches[1].clientY - e.touches[0].clientY;
+            const dist = Math.hypot(dx, dy);
+            const ratio = dist / initialPinchDist;
+
+            state.scaleMultiplier = Math.min(8.0, Math.max(0.2, initialScale * ratio));
+            const angle = Math.atan2(dy, dx);
+            state.anchorPose.rotY = initialRotY + (angle - initialPinchAngle);
+
+            anchorPivot.rotation.y = state.anchorPose.rotY;
+            anchorPivot.scale.setScalar(state.scaleMultiplier);
+            updateScaleBadgeUI();
+            triggerScaleDimensions();
+            pulseGroundAnchorCircle(state.selectedCategory);
+        }
+    }, { passive: true });
+
+    container.addEventListener('touchend', () => {
+        isDraggingOne = false;
+        initialPinchDist = 0;
+        if (state.scaleGestureActive) {
+            state.scaleGestureActive = false;
+            triggerScaleDimensions();
         }
     });
 }
 
-function scheduleGroundCircleFadeOut(delayMs = 1800) {
-    clearTimeout(groundCircleFadeTimer);
-    groundCircleFadeTimer = setTimeout(() => {
-        groundCircleTargetAlpha = 0;
-    }, delayMs);
+/* =========================================================
+   INSERCIÓN DE VOLUMEN (.GLB) CON VALIDACIÓN DE INTEGRIDAD
+   ========================================================= */
+
+function isValidGlbBinary(arrayBuffer) {
+    if (!arrayBuffer || arrayBuffer.byteLength < 20) return false;
+    const view = new DataView(arrayBuffer);
+    const magic = view.getUint32(0, true);
+    const version = view.getUint32(4, true);
+    return magic === 0x46546C67 && version === 2;
 }
 
-function updateGroundCircleOverlay() {
-    if (!currentModelWrapper || !groundCircleRig) return;
-
-    groundCircleFadeProgress += (groundCircleTargetAlpha - groundCircleFadeProgress) * 0.075;
-    if (Math.abs(groundCircleTargetAlpha - groundCircleFadeProgress) < 0.005) {
-        groundCircleFadeProgress = groundCircleTargetAlpha;
-    }
-
-    if (groundCircleFadeProgress <= 0.005 && groundCircleTargetAlpha === 0) {
-        if (groundCircleRig.visible) groundCircleRig.visible = false;
+function handleGlbSelection(file) {
+    if (!file) return;
+    if (!file.name.toLowerCase().endsWith('.glb')) {
+        showStatus(t('status_invalid_glb'));
         return;
     }
 
-    groundCircleRig.visible = true;
-    groundCircleRig.traverse((obj) => {
-        if (obj.userData?.isGroundCircle && obj.material) {
-            const maxOp = obj.userData.maxOpacity ?? 0.85;
-            obj.material.opacity = maxOp * groundCircleFadeProgress;
-        }
-    });
-}
-
-/* ==========================================
-   COTAS LUMINOSAS EN METROS (APARICIÓN AL ESCALAR)
-   ========================================== */
-
-let dimensionRig = null;
-let dimensionFadeTimer = null;
-let dimensionHideTimer = null;
-let dimensionFadeProgress = 0;
-let dimensionTargetAlpha = 0;
-
-const _dimWorldPt = new THREE.Vector3();
-const _dimProjPt = new THREE.Vector3();
-
-function buildDimensionRig(size, category = 'vision') {
-    const pal = SOUL_PALETTE[category] || SOUL_PALETTE.vision;
-    const group = new THREE.Group();
-    group.userData.isDimensionRig = true;
-
-    const halfX = Math.max(0.02, size.x * 0.5);
-    const halfZ = Math.max(0.02, size.z * 0.5);
-    const heightY = Math.max(0.02, size.y);
-
-    const pad = Math.max(0.14, Math.min(0.36, Math.max(size.x, size.z) * 0.12));
-    const tick = Math.max(0.045, Math.min(0.13, pad * 0.42));
-    const yGround = 0.018;
-
-    const zFront = halfZ + pad;
-    const xRight = halfX + pad;
-
-    const mainPts = [
-        // Cota Ancho (X)
-        new THREE.Vector3(-halfX, yGround, zFront),
-        new THREE.Vector3(halfX, yGround, zFront),
-        new THREE.Vector3(-halfX, yGround, zFront - tick),
-        new THREE.Vector3(-halfX, yGround, zFront + tick),
-        new THREE.Vector3(halfX, yGround, zFront - tick),
-        new THREE.Vector3(halfX, yGround, zFront + tick),
-
-        // Cota Fondo (Z)
-        new THREE.Vector3(xRight, yGround, -halfZ),
-        new THREE.Vector3(xRight, yGround, halfZ),
-        new THREE.Vector3(xRight - tick, yGround, -halfZ),
-        new THREE.Vector3(xRight + tick, yGround, -halfZ),
-        new THREE.Vector3(xRight - tick, yGround, halfZ),
-        new THREE.Vector3(xRight + tick, yGround, halfZ),
-
-        // Cota Alto (Y)
-        new THREE.Vector3(xRight, yGround, zFront),
-        new THREE.Vector3(xRight, heightY, zFront),
-        new THREE.Vector3(xRight - tick * 0.85, yGround, zFront),
-        new THREE.Vector3(xRight + tick * 0.85, yGround, zFront),
-        new THREE.Vector3(xRight - tick * 0.85, heightY, zFront),
-        new THREE.Vector3(xRight + tick * 0.85, heightY, zFront)
-    ];
-
-    const mainGeo = new THREE.BufferGeometry().setFromPoints(mainPts);
-    const mainMat = new THREE.LineBasicMaterial({
-        color: pal.dimLineHex,
-        transparent: true,
-        opacity: 0,
-        depthTest: true,
-        depthWrite: false
-    });
-    const mainLines = new THREE.LineSegments(mainGeo, mainMat);
-    mainLines.userData.isDimensionRig = true;
-    mainLines.userData.isDimMain = true;
-    mainLines.userData.maxOpacity = 0.94;
-    mainLines.renderOrder = 4;
-    group.add(mainLines);
-
-    const witnessPts = [
-        new THREE.Vector3(-halfX, yGround, halfZ),
-        new THREE.Vector3(-halfX, yGround, zFront),
-        new THREE.Vector3(halfX, yGround, halfZ),
-        new THREE.Vector3(halfX, yGround, zFront),
-
-        new THREE.Vector3(halfX, yGround, -halfZ),
-        new THREE.Vector3(xRight, yGround, -halfZ),
-        new THREE.Vector3(halfX, yGround, halfZ),
-        new THREE.Vector3(xRight, yGround, halfZ),
-
-        new THREE.Vector3(halfX, heightY, halfZ),
-        new THREE.Vector3(xRight, heightY, zFront)
-    ];
-
-    const witnessGeo = new THREE.BufferGeometry().setFromPoints(witnessPts);
-    const witnessMat = new THREE.LineBasicMaterial({
-        color: pal.dimLineHex,
-        transparent: true,
-        opacity: 0,
-        depthTest: true,
-        depthWrite: false
-    });
-    const witnessLines = new THREE.LineSegments(witnessGeo, witnessMat);
-    witnessLines.userData.isDimensionRig = true;
-    witnessLines.userData.isDimWitness = true;
-    witnessLines.userData.maxOpacity = 0.38;
-    witnessLines.renderOrder = 3;
-    group.add(witnessLines);
-
-    group.userData.baseSize = { x: size.x, y: size.y, z: size.z };
-    group.userData.anchorsLocal = {
-        w: new THREE.Vector3(0, yGround + 0.025, zFront),
-        d: new THREE.Vector3(xRight, yGround + 0.025, 0),
-        h: new THREE.Vector3(xRight, heightY * 0.5, zFront)
-    };
-
-    return group;
-}
-
-function triggerScalingDimensions(autoFadeAfterMs = 0) {
-    if (!currentModelWrapper || !dimensionRig || state.isLandscapeImmersive) return;
-    if (!isAdjustingMode()) return;
-
-    clearTimeout(dimensionFadeTimer);
-    clearTimeout(dimensionHideTimer);
-
-    state.isScalingGesture = true;
-    dimensionTargetAlpha = 1;
-    dimensionRig.visible = true;
-
-    const layer = document.getElementById('dimensionLabelsLayer');
-    if (layer) {
-        layer.classList.remove('hidden');
-        requestAnimationFrame(() => layer.classList.add('is-visible'));
+    if (file.size > MAX_HOSTED_RAW_BYTES) {
+        showStatus(t('status_file_too_heavy'), 3800);
     }
 
-    if (autoFadeAfterMs > 0) {
-        scheduleDimensionsFadeOut(autoFadeAfterMs);
-    }
-}
+    state.pendingFile = file;
+    state.activeAnchor = null;
+    state.isSolid = false;
+    state.scaleMultiplier = 1.0;
 
-function scheduleDimensionsFadeOut(delayMs = 750) {
-    clearTimeout(dimensionFadeTimer);
-    clearTimeout(dimensionHideTimer);
+    mapPlan?.resetGeo();
 
-    dimensionFadeTimer = setTimeout(() => {
-        state.isScalingGesture = false;
-        dimensionTargetAlpha = 0;
-
-        const layer = document.getElementById('dimensionLabelsLayer');
-        layer?.classList.remove('is-visible');
-
-        dimensionHideTimer = setTimeout(() => {
-            if (!state.isScalingGesture) {
-                layer?.classList.add('hidden');
-                if (dimensionRig) dimensionRig.visible = false;
-            }
-        }, 380);
-    }, delayMs);
-}
-
-function hideDimensionsImmediately() {
-    clearTimeout(dimensionFadeTimer);
-    clearTimeout(dimensionHideTimer);
-    state.isScalingGesture = false;
-    dimensionTargetAlpha = 0;
-    dimensionFadeProgress = 0;
-
-    if (dimensionRig) {
-        dimensionRig.visible = false;
-        dimensionRig.traverse((obj) => {
-            if (obj.userData?.isDimensionRig && obj.material) {
-                obj.material.opacity = 0;
-            }
-        });
-    }
-
-    const layer = document.getElementById('dimensionLabelsLayer');
-    if (layer) {
-        layer.classList.remove('is-visible');
-        layer.classList.add('hidden');
-    }
-}
-
-function updateDimensionCategory(category) {
-    const resolved = SOUL_PALETTE[category] ? category : 'vision';
-    const pal = SOUL_PALETTE[resolved];
-
-    if (dimensionRig) {
-        dimensionRig.traverse((obj) => {
-            if (obj.userData?.isDimensionRig && obj.material?.color) {
-                obj.material.color.setHex(pal.dimLineHex);
-            }
-        });
-    }
-
-    ['dimBadgeW', 'dimBadgeD', 'dimBadgeH'].forEach((id) => {
-        const el = document.getElementById(id);
-        if (el) el.dataset.category = resolved;
-    });
-}
-
-function formatDimensionMeters(meters) {
-    if (!Number.isFinite(meters) || meters < 0) return '0.00 m';
-    if (meters < 10) return `${meters.toFixed(2)} m`;
-    if (meters < 100) return `${meters.toFixed(1)} m`;
-    return `${Math.round(meters)} m`;
-}
-
-function updateDimensionOverlay() {
-    if (!currentModelWrapper || !dimensionRig) return;
-
-    dimensionFadeProgress += (dimensionTargetAlpha - dimensionFadeProgress) * 0.22;
-    if (Math.abs(dimensionTargetAlpha - dimensionFadeProgress) < 0.01) {
-        dimensionFadeProgress = dimensionTargetAlpha;
-    }
-
-    if (dimensionFadeProgress <= 0.005 && !state.isScalingGesture) {
-        if (dimensionRig.visible) dimensionRig.visible = false;
-        return;
-    }
-
-    dimensionRig.visible = true;
-    dimensionRig.traverse((obj) => {
-        if (obj.userData?.isDimensionRig && obj.material) {
-            const maxOp = obj.userData.maxOpacity ?? 0.92;
-            obj.material.opacity = maxOp * dimensionFadeProgress;
-        }
-    });
-
-    const layer = document.getElementById('dimensionLabelsLayer');
-    if (!layer || layer.classList.contains('hidden')) return;
-
-    const baseSize = dimensionRig.userData.baseSize;
-    const anchorsLocal = dimensionRig.userData.anchorsLocal;
-    if (!baseSize || !anchorsLocal) return;
-
-    const s = state.pose.scale || 1;
-    const scaleTag = formatArchitecturalScaleRatio(s);
-    const items = [
-        {
-            el: document.getElementById('dimBadgeW'),
-            localPt: anchorsLocal.w,
-            label: formatDimensionMeters(baseSize.x * s)
-        },
-        {
-            el: document.getElementById('dimBadgeD'),
-            localPt: anchorsLocal.d,
-            label: formatDimensionMeters(baseSize.z * s)
-        },
-        {
-            el: document.getElementById('dimBadgeH'),
-            localPt: anchorsLocal.h,
-            label: scaleTag === '1:1'
-                ? formatDimensionMeters(baseSize.y * s)
-                : `${formatDimensionMeters(baseSize.y * s)} · ${scaleTag}`
-        }
-    ];
-
-    anchorPivot.updateMatrixWorld(true);
-    const activeCam = getActiveCameraObject();
-    const projCam = (activeCam.isArrayCamera && activeCam.cameras?.length > 0)
-        ? activeCam.cameras[0]
-        : activeCam;
-
-    const vw = window.innerWidth;
-    const vh = window.innerHeight;
-
-    items.forEach(({ el, localPt, label }) => {
-        if (!el) return;
-        if (el.textContent !== label) {
-            el.textContent = label;
-        }
-
-        _dimWorldPt.copy(localPt);
-        anchorPivot.localToWorld(_dimWorldPt);
-        _dimProjPt.copy(_dimWorldPt).project(projCam);
-
-        const inFront = _dimProjPt.z >= -1 && _dimProjPt.z <= 1;
-        const sx = (_dimProjPt.x * 0.5 + 0.5) * vw;
-        const sy = (-_dimProjPt.y * 0.5 + 0.5) * vh;
-        const onScreen = sx >= -30 && sx <= vw + 30 && sy >= -30 && sy <= vh + 30;
-
-        if (!inFront || !onScreen) {
-            el.style.opacity = '0';
-            el.style.transform = 'translate3d(-9999px, -9999px, 0)';
+    const reader = new FileReader();
+    reader.onload = () => {
+        const buffer = reader.result;
+        if (!isValidGlbBinary(buffer)) {
+            state.pendingFile = null;
+            showStatus(t('status_invalid_glb'));
             return;
         }
 
-        el.style.opacity = '1';
-        el.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -50%)`;
-    });
-}
-
-function updateGroundAnchorColor(rootObject, category) {
-    if (!rootObject) return;
-    const pal = SOUL_PALETTE[category] || SOUL_PALETTE.vision;
-    rootObject.traverse((obj) => {
-        if (obj.userData?.isGroundCircle && obj.material?.color) {
-            obj.material.color.setHex(pal.ringHex);
-        }
-    });
-    updateDimensionCategory(category);
-}
-
-function applyTranslucentSoulStyle(rootObject, category, anchorOrVital = 1.0, preserveExternalMaterials = false) {
-    if (!rootObject) return;
-
-    const existingEdges = [];
-    rootObject.traverse((obj) => {
-        if (obj.userData && obj.userData.isSoulEdge) {
-            existingEdges.push(obj);
-        }
-    });
-    existingEdges.forEach((edgeObj) => {
-        if (edgeObj.parent) edgeObj.parent.remove(edgeObj);
-        disposeObject3D(edgeObj);
-    });
-
-    const meshesToProcess = [];
-    rootObject.traverse((obj) => {
-        if (obj.isMesh && !obj.userData?.isSoulEdge && !obj.userData?.isGroundCircle && !obj.userData?.isDimensionRig) {
-            meshesToProcess.push(obj);
-        }
-    });
-
-    if (preserveExternalMaterials && !state.solidDepthMode) {
-        meshesToProcess.forEach((mesh) => {
-            if (mesh.userData.originalMaterial) {
-                mesh.material = mesh.userData.originalMaterial;
+        const loader = new GLTFLoader();
+        loader.parse(buffer, '', (gltf) => {
+            mountModelInScene(gltf.scene, state.selectedCategory, false);
+            if (isDesktopStudioDevice()) {
+                mapPlan?.open();
+                showStatus('Archivo cargado · Encaja la planta sobre el mapa y fija su ubicación', 3200);
+            } else {
+                enterGroundAdjustMode();
+                showStatus(t('status_model_ready'), 3000);
             }
+        }, () => {
+            state.pendingFile = null;
+            showStatus(t('status_invalid_glb'));
         });
-        updateGroundAnchorColor(rootObject, category);
-        return;
-    }
-
-    const vitalFactor = typeof anchorOrVital === 'number'
-        ? anchorOrVital
-        : computeVitalFactor(anchorOrVital);
-
-    const pal = SOUL_PALETTE[category] || SOUL_PALETTE.vision;
-    const v = Math.min(1, Math.max(0.30, vitalFactor));
-
-    const edgeOpacity = state.solidDepthMode
-        ? 0.94
-        : Math.min(0.95, Math.max(0.45, 0.86 * v));
-
-    meshesToProcess.forEach((mesh) => {
-        if (!mesh.userData.originalMaterial && mesh.material) {
-            mesh.userData.originalMaterial = mesh.material;
-        }
-        if (mesh.material && mesh.material !== mesh.userData.originalMaterial) {
-            disposeMaterial(mesh.material);
-        }
-        mesh.material = createSoulCoreMaterial(category, v, state.solidDepthMode);
-        mesh.renderOrder = 1;
-
-        if (mesh.geometry) {
-            const edgeGroup = buildFineDarkEdgeGroup(mesh.geometry, pal.edgeHex, edgeOpacity);
-            mesh.add(edgeGroup);
-        }
-    });
-
-    updateGroundAnchorColor(rootObject, category);
+    };
+    reader.readAsArrayBuffer(file);
 }
 
-/* ==========================================
-   LIMPIEZA DE MEMORIA Y EXPORTACIÓN LIGERA
-   ========================================== */
+/* =========================================================
+   OPTIMIZADOR DE NUBE ABIERTA Y SUPABASE
+   ========================================================= */
 
-function disposeMaterial(matOrList) {
-    if (!matOrList) return;
-    const mats = Array.isArray(matOrList) ? matOrList : [matOrList];
-    const texKeys = [
-        'map', 'emissiveMap', 'bumpMap', 'normalMap', 'roughnessMap',
-        'metalnessMap', 'aoMap', 'alphaMap', 'lightMap', 'clearcoatMap',
-        'clearcoatRoughnessMap', 'clearcoatNormalMap', 'sheenColorMap',
-        'sheenRoughnessMap', 'transmissionMap', 'thicknessMap',
-        'specularIntensityMap', 'specularColorMap'
-    ];
-    mats.forEach((mat) => {
-        if (!mat) return;
-        texKeys.forEach((k) => {
-            if (mat[k]) {
-                mat[k].dispose?.();
-                mat[k] = null;
-            }
-        });
-        mat.dispose?.();
-    });
-}
-
-function disposeObject3D(root) {
-    if (!root) return;
-    root.traverse((obj) => {
-        if (obj.geometry) obj.geometry.dispose?.();
-        if (obj.userData?.originalMaterial) {
-            disposeMaterial(obj.userData.originalMaterial);
-            obj.userData.originalMaterial = null;
-        }
-        if (obj.material) disposeMaterial(obj.material);
-    });
-}
-
-function clearPivotModels() {
-    clearTimeout(groundCircleFadeTimer);
-    hideDimensionsImmediately();
-    if (!anchorPivot) return;
-    for (let i = anchorPivot.children.length - 1; i >= 0; i--) {
-        const child = anchorPivot.children[i];
-        anchorPivot.remove(child);
-        disposeObject3D(child);
-    }
-    currentModelWrapper = null;
-    groundCircleRig = null;
-    dimensionRig = null;
-}
-
-function exportStrippedGlbBlob(object3D) {
+function exportStrippedGlbBlob(rootObject) {
     return new Promise((resolve, reject) => {
-        const clone = object3D.clone(true);
-        const toRemove = [];
-        clone.traverse((child) => {
-            if (
-                child.userData &&
-                (child.userData.isSoulEdge || child.userData.isGroundCircle || child.userData.isDimensionRig)
-            ) {
-                toRemove.push(child);
-            }
-        });
-        toRemove.forEach((e) => e.parent?.remove(e));
-
-        const neutralMat = new THREE.MeshStandardMaterial({
-            color: 0xffffff,
-            roughness: 0.88,
-            metalness: 0.0
-        });
-
-        clone.traverse((obj) => {
-            if (obj.isMesh) {
-                obj.material = neutralMat;
-            }
+        const clone = rootObject.clone(true);
+        clone.traverse((node) => {
+            if (!node.isMesh) return;
+            node.material = new THREE.MeshStandardMaterial({
+                color: 0xDDE5ED,
+                roughness: 0.72,
+                metalness: 0.08
+            });
         });
 
         const exporter = new GLTFExporter();
         exporter.parse(
             clone,
             (result) => {
-                neutralMat.dispose();
                 if (result instanceof ArrayBuffer) {
                     resolve(new Blob([result], { type: 'model/gltf-binary' }));
                 } else {
-                    resolve(new Blob([JSON.stringify(result)], { type: 'model/gltf+json' }));
+                    reject(new Error('GLB export failed'));
                 }
             },
-            (err) => {
-                neutralMat.dispose();
-                reject(err);
-            },
-            { binary: true }
+            (err) => reject(err),
+            { binary: true, onlyVisible: true }
         );
     });
 }
 
-/* ==========================================
-   MOTOR THREE.JS + WEBXR 6DOF + HIT-TEST SUELO
-   ========================================== */
-
-let scene, camera, renderer, anchorPivot, currentModelWrapper = null;
-let xrHitTestSource = null;
-let xrHitTestRequested = false;
-let isEnteringXrSession = false;
-
-const loader = new GLTFLoader();
-const targetCameraQuat = new THREE.Quaternion();
-const _forwardVec = new THREE.Vector3();
-const _rightVec = new THREE.Vector3();
-const _rayDir = new THREE.Vector3();
-const _camWorldPos = new THREE.Vector3();
-const _xrCamQuat = new THREE.Quaternion();
-const _xrUpVec = new THREE.Vector3();
-const _xrRightVec = new THREE.Vector3();
-const _upAxis = new THREE.Vector3(0, 1, 0);
-
-function initThree() {
-    const container = document.getElementById('canvas-container');
-    scene = new THREE.Scene();
-
-    camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.05, 500);
-    camera.position.set(0, 0, 0);
-    targetCameraQuat.copy(camera.quaternion);
-
-    renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-    renderer.setSize(window.innerWidth, window.innerHeight);
-    renderer.outputColorSpace = THREE.SRGBColorSpace;
-    renderer.sortObjects = true;
-
-    renderer.xr.enabled = true;
-    renderer.xr.setReferenceSpaceType('local');
-
-    container.appendChild(renderer.domElement);
-
-    const hemiLight = new THREE.HemisphereLight(0xfffdf8, 0x3b4248, 1.45);
-    scene.add(hemiLight);
-
-    const dirLight = new THREE.DirectionalLight(0xffffff, 1.35);
-    dirLight.position.set(6, 12, 8);
-    scene.add(dirLight);
-
-    anchorPivot = new THREE.Group();
-    scene.add(anchorPivot);
-
-    handleViewportResize();
-
-    window.addEventListener('resize', handleViewportResize);
-    window.addEventListener('orientationchange', () => setTimeout(handleViewportResize, 120));
-    if (window.screen?.orientation?.addEventListener) {
-        window.screen.orientation.addEventListener('change', () => setTimeout(handleViewportResize, 120));
-    }
-
-    animate();
-}
-
-function handleViewportResize() {
-    if (camera && renderer && !state.xrActive) {
-        camera.aspect = window.innerWidth / window.innerHeight;
-        camera.updateProjectionMatrix();
-        renderer.setSize(window.innerWidth, window.innerHeight);
-    }
-
-    if (!state.xrActive) {
-        const viewportIsLandscape = window.innerWidth > window.innerHeight && window.innerHeight <= 620;
-        setImmersiveLandscape(viewportIsLandscape);
-    }
-}
-
-function stopFallbackCameraStream() {
-    const video = document.getElementById('bg-camera');
-    if (video) {
-        video.pause();
-        video.srcObject = null;
-    }
-    if (state.cameraStream) {
-        state.cameraStream.getTracks().forEach((t) => t.stop());
-        state.cameraStream = null;
-    }
-}
-
-async function detectWebXRSupport() {
-    if (!navigator.xr || typeof navigator.xr.isSessionSupported !== 'function') {
-        state.xrSupported = false;
-        updateArCompatibilityNotice();
-        return false;
-    }
+function isValidExternalByosUrl(rawUrl) {
+    if (!rawUrl) return false;
     try {
-        const timeoutPromise = new Promise((resolve) => setTimeout(() => resolve(false), 1500));
-        state.xrSupported = await Promise.race([
-            navigator.xr.isSessionSupported('immersive-ar'),
-            timeoutPromise
-        ]);
+        const parsed = new URL(rawUrl);
+        if (parsed.protocol !== 'https:') return false;
+        return /\.glb(\?.*)?$/i.test(parsed.pathname + parsed.search);
     } catch (_) {
-        state.xrSupported = false;
-    }
-    updateArCompatibilityNotice();
-    return state.xrSupported;
-}
-
-async function enterWebXRSession(silentIfUnsupported = true) {
-    if (state.xrActive || isEnteringXrSession || !state.xrSupported || !navigator.xr) return false;
-    isEnteringXrSession = true;
-
-    const overlayRoot = document.getElementById('xr-overlay-root') || document.body;
-
-    try {
-        const session = await navigator.xr.requestSession('immersive-ar', {
-            requiredFeatures: ['local'],
-            optionalFeatures: ['dom-overlay', 'hit-test'],
-            domOverlay: { root: overlayRoot }
-        });
-
-        xrHitTestSource = null;
-        xrHitTestRequested = false;
-        state.detectedFloorY = null;
-
-        const wasRelocalizing = state.needsRelocalization;
-        state.needsRelocalization = false;
-        state.xrInterruptedBySystem = false;
-        state.userDisabledXr = false;
-
-        if (!wasRelocalizing && anchorPivot && camera) {
-            const { forward } = getCameraHorizontalBasis();
-            const camYawRad = Math.atan2(-forward.x, -forward.z);
-            const camYawDeg = (THREE.MathUtils.radToDeg(camYawRad) + 360) % 360;
-
-            const qInvYaw = new THREE.Quaternion().setFromAxisAngle(_upAxis, -camYawRad);
-            const horizontalAlignedPos = anchorPivot.position.clone().applyQuaternion(qInvYaw);
-
-            state.pose.x = horizontalAlignedPos.x;
-            state.pose.y = -horizontalAlignedPos.z;
-            state.pose.z = anchorPivot.position.y;
-            state.pose.azimut = (state.pose.azimut - camYawDeg + 360) % 360;
-        }
-
-        state.userLocalOffset = { east: 0, north: 0, up: 0 };
-        state.manualWalkOffset = { east: 0, north: 0, up: 0 };
-        state.manualCameraYaw = 0;
-
-        state.xrSession = session;
-        state.xrActive = true;
-        document.body.classList.add('xr-session-active');
-        document.getElementById('btnWakeCamera')?.classList.add('hidden');
-        document.getElementById('cameraFallback')?.classList.add('hidden');
-        updateArCompatibilityNotice();
-
-        session.addEventListener('end', () => {
-            const endedByManualToggle = state.userDisabledXr;
-            state.xrActive = false;
-            state.xrSession = null;
-            xrHitTestSource = null;
-            xrHitTestRequested = false;
-            state.detectedFloorY = null;
-            document.body.classList.remove('xr-session-active');
-            camera.position.set(0, 0, 0);
-
-            const hasModel = hasActiveModelInScene();
-
-            if (!endedByManualToggle && hasModel) {
-                state.xrInterruptedBySystem = true;
-                state.needsRelocalization = true;
-            } else {
-                state.xrInterruptedBySystem = false;
-            }
-
-            if (!state.cameraPermissionDenied) {
-                startCameraStream(true);
-            }
-
-            syncPivotFromTopographicPose();
-            updateArCompatibilityNotice();
-        });
-
-        await renderer.xr.setSession(session);
-        stopFallbackCameraStream();
-
-        if (wasRelocalizing && hasActiveModelInScene()) {
-            const keepDist = Math.max(0.9, Math.min(12, state.lastCameraRelDistance || 2.4));
-            placeOnFloorInFrontOfCamera(keepDist, true);
-        } else {
-            syncPivotFromTopographicPose();
-        }
-
-        return true;
-    } catch (err) {
-        console.warn('WebXR immersive-ar pending user gesture or fallback:', err);
-        updateArCompatibilityNotice();
-        if (!silentIfUnsupported && !state.cameraPermissionDenied) {
-            startCameraStream();
-        }
         return false;
-    } finally {
-        isEnteringXrSession = false;
-    }
-}
-
-async function exitWebXRSession() {
-    if (state.xrSession) {
-        try {
-            await state.xrSession.end();
-        } catch (_) {}
-    }
-}
-
-function getActiveCameraObject() {
-    if (state.xrActive && renderer?.xr?.isPresenting) {
-        return renderer.xr.getCamera();
-    }
-    return camera;
-}
-
-function getCameraHorizontalBasis() {
-    const activeCam = getActiveCameraObject();
-    activeCam.getWorldDirection(_forwardVec);
-    _forwardVec.y = 0;
-    if (_forwardVec.lengthSq() < 1e-4) {
-        _forwardVec.set(0, 0, -1);
-    } else {
-        _forwardVec.normalize();
-    }
-    _rightVec.crossVectors(_forwardVec, _upAxis).normalize();
-    return {
-        forward: _forwardVec.clone(),
-        right: _rightVec.clone()
-    };
-}
-
-function getObserverTopographicOffset() {
-    if (state.xrActive) {
-        const activeCam = getActiveCameraObject();
-        activeCam.getWorldPosition(_camWorldPos);
-        return {
-            east: _camWorldPos.x,
-            north: -_camWorldPos.z,
-            up: _camWorldPos.y
-        };
-    }
-
-    return {
-        east: (state.userLocalOffset?.east || 0) + (state.manualWalkOffset?.east || 0),
-        north: (state.userLocalOffset?.north || 0) + (state.manualWalkOffset?.north || 0),
-        up: (state.userLocalOffset?.up || 0) + (state.manualWalkOffset?.up || 0)
-    };
-}
-
-function getEffectiveFloorHeight() {
-    const observer = getObserverTopographicOffset();
-    if (state.xrActive && typeof state.detectedFloorY === 'number') {
-        return state.detectedFloorY;
-    }
-    return observer.up - DEFAULT_FLOOR_DROP_METERS;
-}
-
-function placeOnFloorInFrontOfCamera(distance = 2.4, keepScale = true) {
-    const { forward } = getCameraHorizontalBasis();
-    const observer = getObserverTopographicOffset();
-    const floorY = getEffectiveFloorHeight();
-
-    const targetEast = observer.east + forward.x * distance;
-    const targetNorth = observer.north + (-forward.z) * distance;
-
-    const yawRad = Math.atan2(-forward.x, -forward.z);
-    const azimutDeg = (THREE.MathUtils.radToDeg(yawRad) + 360) % 360;
-
-    state.lastCameraRelDistance = distance;
-
-    window.LocusphereEngine.setAbsoluteTransform({
-        x: targetEast,
-        y: targetNorth,
-        z: floorY,
-        azimut: azimutDeg,
-        scale: keepScale ? state.pose.scale : 1.0
-    });
-}
-
-function updateAutoFloorPlacement(xrFrame) {
-    if (!currentModelWrapper || !isAdjustingMode() || state.floorAimLocked) return;
-
-    if (state.xrActive && xrFrame && xrHitTestSource) {
-        try {
-            const refSpace = renderer.xr.getReferenceSpace();
-            const hits = xrFrame.getHitTestResults(xrHitTestSource);
-            if (refSpace && hits && hits.length > 0) {
-                const hitPose = hits[0].getPose(refSpace);
-                if (hitPose) {
-                    const p = hitPose.transform.position;
-                    state.detectedFloorY = p.y;
-
-                    const targetX = p.x;
-                    const targetY = -p.z;
-
-                    state.pose.x += (targetX - state.pose.x) * 0.35;
-                    state.pose.y += (targetY - state.pose.y) * 0.35;
-                    state.pose.z = p.y;
-                    syncPivotFromTopographicPose();
-                    return;
-                }
-            }
-        } catch (_) {}
-    }
-
-    const activeCam = getActiveCameraObject();
-    activeCam.getWorldPosition(_camWorldPos);
-    activeCam.getWorldDirection(_rayDir);
-
-    if (_rayDir.y >= -0.06) return;
-
-    const observer = getObserverTopographicOffset();
-    const floorY = getEffectiveFloorHeight();
-    const rawT = (floorY - _camWorldPos.y) / _rayDir.y;
-    const t = THREE.MathUtils.clamp(rawT, 0.70, 9.5);
-
-    const hitWorldX = _camWorldPos.x + _rayDir.x * t;
-    const hitWorldZ = _camWorldPos.z + _rayDir.z * t;
-
-    const targetX = state.xrActive ? hitWorldX : (observer.east + hitWorldX);
-    const targetY = state.xrActive ? (-hitWorldZ) : (observer.north + (-hitWorldZ));
-
-    state.pose.x += (targetX - state.pose.x) * 0.32;
-    state.pose.y += (targetY - state.pose.y) * 0.32;
-    state.pose.z = floorY;
-    syncPivotFromTopographicPose();
-}
-
-function haversineMeters(lat1, lng1, lat2, lng2) {
-    const R = 6371000;
-    const toRad = (deg) => (deg * Math.PI) / 180;
-    const dLat = toRad(lat2 - lat1);
-    const dLng = toRad(lng2 - lng1);
-    const a =
-        Math.sin(dLat / 2) * Math.sin(dLat / 2) +
-        Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) *
-        Math.sin(dLng / 2) * Math.sin(dLng / 2);
-    return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-}
-
-function gpsDeltaMeters(lat1, lng1, lat2, lng2) {
-    const metersPerLat = 111320;
-    const metersPerLng = 111320 * Math.cos((lat1 * Math.PI) / 180);
-    return {
-        east: (lng2 - lng1) * metersPerLng,
-        north: (lat2 - lat1) * metersPerLat
-    };
-}
-
-function establishWalkOrigin(lat, lng, alt = 0) {
-    state.worldOriginGps = { lat, lng, alt };
-
-    if (state.xrActive) {
-        state.userLocalOffset = { east: 0, north: 0, up: 0 };
-        state.manualWalkOffset = { east: 0, north: 0, up: 0 };
-        return;
-    }
-
-    const currentWalk = getObserverTopographicOffset();
-    state.userLocalOffset = { east: 0, north: 0, up: 0 };
-    state.manualWalkOffset = {
-        east: currentWalk.east,
-        north: currentWalk.north,
-        up: currentWalk.up
-    };
-}
-
-function updateUserWalkOffsetFromGps(lat, lng, alt = 0, accuracy = null) {
-    if (state.xrActive) return;
-    if (!state.worldOriginGps) return;
-    if (typeof accuracy !== 'number' || accuracy > 10) return;
-
-    const { east, north } = gpsDeltaMeters(
-        state.worldOriginGps.lat,
-        state.worldOriginGps.lng,
-        lat,
-        lng
-    );
-
-    const prevEast = state.userLocalOffset.east;
-    const prevNorth = state.userLocalOffset.north;
-    const deltaStep = Math.hypot(east - prevEast, north - prevNorth);
-
-    if (deltaStep < 2.2) return;
-    if (deltaStep > 35) return;
-
-    const alpha = 0.22;
-    state.userLocalOffset = {
-        east: prevEast + (east - prevEast) * alpha,
-        north: prevNorth + (north - prevNorth) * alpha,
-        up: state.userLocalOffset.up
-    };
-    syncPivotFromTopographicPose();
-}
-
-function syncPivotFromTopographicPose() {
-    if (!anchorPivot) return;
-
-    if (state.xrActive) {
-        anchorPivot.position.set(
-            state.pose.x,
-            state.pose.z,
-            -state.pose.y
-        );
-    } else {
-        const walk = getObserverTopographicOffset();
-        anchorPivot.position.set(
-            state.pose.x - walk.east,
-            state.pose.z - walk.up,
-            -(state.pose.y - walk.north)
-        );
-    }
-
-    anchorPivot.rotation.set(0, THREE.MathUtils.degToRad(state.pose.azimut), 0);
-    anchorPivot.scale.setScalar(state.pose.scale);
-
-    const horizDist = Math.hypot(anchorPivot.position.x, anchorPivot.position.z);
-    if (Number.isFinite(horizDist) && horizDist > 0.3) {
-        state.lastCameraRelDistance = horizDist;
-    }
-}
-
-function loadGlbIntoPivot(url, options = {}) {
-    const category = options.category || state.selectedCategory || 'vision';
-    const anchorOrVital = options.anchorOrVital ?? 1.0;
-    const autoFitNew = Boolean(options.autoFitNew);
-    const preserveExternalMaterials = Boolean(options.preserveExternalMaterials);
-
-    return new Promise((resolve, reject) => {
-        clearPivotModels();
-
-        loader.load(
-            url,
-            (gltf) => {
-                const model = gltf.scene;
-                const box = new THREE.Box3().setFromObject(model);
-                const center = box.getCenter(new THREE.Vector3());
-                const size = box.getSize(new THREE.Vector3());
-
-                // Base exacta en Y = 0 para que apoye siempre en el suelo
-                model.position.x = -center.x;
-                model.position.y = -box.min.y;
-                model.position.z = -center.z;
-
-                applyTranslucentSoulStyle(model, category, anchorOrVital, preserveExternalMaterials);
-
-                const wrapper = new THREE.Group();
-                wrapper.add(model);
-
-                const maxSpan = Math.max(size.x, size.z, 0.8);
-                const maxDim = Math.max(size.x, size.y, size.z, 0.001);
-                groundCircleRig = buildGroundAnchorCircle(Math.max(0.75, maxSpan * 0.62), category);
-                wrapper.add(groundCircleRig);
-                showGroundCircleImmediately();
-
-                dimensionRig = buildDimensionRig(size, category);
-                dimensionRig.visible = false;
-                wrapper.add(dimensionRig);
-                updateDimensionCategory(category);
-
-                if (autoFitNew && (maxDim < 0.25 || maxDim > 4.2)) {
-                    state.pose.scale = Math.min(25, Math.max(0.02, 1.55 / maxDim));
-                }
-
-                currentModelWrapper = wrapper;
-                anchorPivot.add(wrapper);
-                syncPivotFromTopographicPose();
-                updateScaleBadgeUI();
-                resolve(wrapper);
-            },
-            undefined,
-            (err) => reject(err)
-        );
-    });
-}
-
-/* ==========================================
-   API ESPACIAL PÚBLICA (OGC GeoPose / IA)
-   ========================================== */
-
-window.LocusphereEngine = {
-    applyDeltaTransform({ dx = 0, dy = 0, dz = 0, dAzimut = 0, scaleFactor = 1 } = {}) {
-        state.pose.x += dx;
-        state.pose.y += dy;
-        state.pose.z += dz;
-        state.pose.azimut = (state.pose.azimut + dAzimut + 360) % 360;
-        if (scaleFactor !== 1) {
-            state.pose.scale = Math.min(30, Math.max(0.005, state.pose.scale * scaleFactor));
-            handleUserScaleMutation();
-        }
-        syncPivotFromTopographicPose();
-    },
-    setAbsoluteTransform({ x, y, z, azimut, scale } = {}) {
-        if (typeof x === 'number') state.pose.x = x;
-        if (typeof y === 'number') state.pose.y = y;
-        if (typeof z === 'number') state.pose.z = z;
-        if (typeof azimut === 'number') state.pose.azimut = (azimut + 360) % 360;
-        if (typeof scale === 'number') state.pose.scale = Math.min(30, Math.max(0.005, scale));
-        syncPivotFromTopographicPose();
-    },
-    recenterInFrontOfCamera(distance = 2.4) {
-        placeOnFloorInFrontOfCamera(distance, true);
-    },
-    setOpticalSeeThroughMode(enabled) {
-        document.body.classList.toggle('optical-see-through', Boolean(enabled));
-    },
-    getCurrentGeoPose() {
-        return {
-            lat: state.gps.lat,
-            lng: state.gps.lng,
-            alt: state.gps.alt + state.pose.z,
-            localOffset: { x: state.pose.x, y: state.pose.y, z: state.pose.z },
-            yaw: state.pose.azimut,
-            scale: state.pose.scale,
-            supportLocked: state.supportLocked,
-            trackingMode: state.xrActive ? 'WebXR-6DOF' : 'SensorFusion-3DOF',
-            standard: 'OGC-GeoPose-Compatible-v1'
-        };
-    }
-};
-
-/* ==========================================
-   CONTROLADOR MULTITÁCTIL SOBRE EL SUELO
-   (1 dedo: deslizar en el suelo · 2 dedos: escala y giro, SIN elevación)
-   ========================================== */
-
-function isAdjustingMode() {
-    return !state.supportLocked && (state.mode === 'placing_new' || state.mode === 'placing_support');
-}
-
-function normalizeAngleDelta(rad) {
-    let d = rad;
-    while (d > Math.PI) d -= Math.PI * 2;
-    while (d < -Math.PI) d += Math.PI * 2;
-    return d;
-}
-
-function isInteractiveUiTarget(target) {
-    if (!target || !(target instanceof Element)) return false;
-    return Boolean(target.closest(
-        'button, input, textarea, select, label, a, summary, .anchor-card, .tactile-hud, .top-header, .editorial-sheet, .ar-compat-banner, .modal-backdrop:not(.hidden)'
-    ));
-}
-
-function getDistanceFromActiveCameraToModel() {
-    if (!anchorPivot) return 2.4;
-    const activeCam = getActiveCameraObject();
-    activeCam.getWorldPosition(_camWorldPos);
-    return anchorPivot.position.distanceTo(_camWorldPos);
-}
-
-function initTactileGestures() {
-    const surface = document.getElementById('xr-overlay-root') || renderer.domElement;
-    const activePointers = new Map();
-
-    let twoFingerState = null;
-
-    const computeTwoFingerMetrics = () => {
-        const pts = Array.from(activePointers.values());
-        if (pts.length < 2) return null;
-        const dx = pts[1].x - pts[0].x;
-        const dy = pts[1].y - pts[0].y;
-        return {
-            dist: Math.hypot(dx, dy),
-            angle: Math.atan2(dy, dx)
-        };
-    };
-
-    surface.addEventListener('pointerdown', (e) => {
-        if (isInteractiveUiTarget(e.target)) return;
-
-        const isAdjusting = isAdjustingMode();
-        const isWalkingAnchored = !state.xrActive && state.mode === 'viewing' && state.supportLocked;
-        if (!isAdjusting && !isWalkingAnchored) return;
-
-        surface.setPointerCapture?.(e.pointerId);
-        activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-
-        if (activePointers.size >= 2) {
-            twoFingerState = computeTwoFingerMetrics();
-            if (isAdjusting) {
-                state.floorAimLocked = true;
-                triggerScalingDimensions(0);
-            }
-        } else if (isAdjusting && activePointers.size === 1) {
-            twoFingerState = null;
-        }
-    });
-
-    surface.addEventListener('pointermove', (e) => {
-        if (!activePointers.has(e.pointerId)) return;
-
-        const isAdjusting = isAdjustingMode();
-        const isWalkingAnchored = !state.xrActive && state.mode === 'viewing' && state.supportLocked;
-        if (!isAdjusting && !isWalkingAnchored) return;
-
-        const prev = activePointers.get(e.pointerId);
-        const dxPx = e.clientX - prev.x;
-        const dyPx = e.clientY - prev.y;
-        activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-
-        if (isWalkingAnchored) {
-            if (activePointers.size === 1) {
-                const { forward } = getCameraHorizontalBasis();
-                const walkSpeed = 0.015;
-                const forwardStep = -dyPx * walkSpeed;
-
-                state.manualWalkOffset.east += forward.x * forwardStep;
-                state.manualWalkOffset.north += (-forward.z) * forwardStep;
-                state.manualCameraYaw += -dxPx * 0.0042;
-
-                if (!state.hasGyroData) {
-                    const qYaw = new THREE.Quaternion().setFromAxisAngle(_upAxis, state.manualCameraYaw);
-                    camera.quaternion.copy(qYaw);
-                }
-                syncPivotFromTopographicPose();
-            }
-            return;
-        }
-
-        // 2 DEDOS: Exclusivamente Escala + Giro sobre el suelo
-        if (activePointers.size >= 2) {
-            state.floorAimLocked = true;
-            const current = computeTwoFingerMetrics();
-            if (!current || !twoFingerState) {
-                twoFingerState = current;
-                return;
-            }
-
-            if (!state.isScalingGesture) {
-                triggerScalingDimensions(0);
-            }
-
-            let dScale = 1;
-            let dAzimutDeg = 0;
-
-            const distDelta = current.dist - twoFingerState.dist;
-            if (twoFingerState.dist > 14 && Math.abs(distDelta) > 1.5) {
-                const rawFactor = current.dist / twoFingerState.dist;
-                if (Number.isFinite(rawFactor) && rawFactor > 0.72 && rawFactor < 1.32) {
-                    dScale = rawFactor;
-                }
-                twoFingerState.dist = current.dist;
-            }
-
-            const rawAngleDelta = normalizeAngleDelta(current.angle - twoFingerState.angle);
-            if (Math.abs(rawAngleDelta) > 0.012) {
-                dAzimutDeg = -THREE.MathUtils.radToDeg(rawAngleDelta) * 1.15;
-                twoFingerState.angle = current.angle;
-            }
-
-            if (dScale !== 1 || dAzimutDeg !== 0) {
-                window.LocusphereEngine.applyDeltaTransform({
-                    dz: 0,
-                    dAzimut: dAzimutDeg,
-                    scaleFactor: dScale
-                });
-            }
-            return;
-        }
-
-        // 1 DEDO: Deslizar el círculo y el objeto por el plano del suelo
-        if (Math.hypot(dxPx, dyPx) > 1.5) {
-            state.floorAimLocked = true;
-        }
-
-        const dist = Math.max(0.7, getDistanceFromActiveCameraToModel());
-        const speed = dist * 0.0023;
-        const { forward, right } = getCameraHorizontalBasis();
-
-        const side = dxPx * speed;
-        const depth = -dyPx * speed;
-
-        window.LocusphereEngine.applyDeltaTransform({
-            dx: right.x * side + forward.x * depth,
-            dy: (-right.z) * side + (-forward.z) * depth,
-            dz: 0
-        });
-    });
-
-    const releasePointer = (e) => {
-        activePointers.delete(e.pointerId);
-        if (activePointers.size < 2) {
-            twoFingerState = null;
-            if (state.isScalingGesture) {
-                scheduleDimensionsFadeOut(750);
-            }
-        }
-    };
-
-    surface.addEventListener('pointerup', releasePointer);
-    surface.addEventListener('pointercancel', releasePointer);
-    surface.addEventListener('lostpointercapture', releasePointer);
-
-    surface.addEventListener('wheel', (e) => {
-        const isAdjusting = isAdjustingMode();
-        const isWalkingAnchored = !state.xrActive && state.mode === 'viewing' && state.supportLocked;
-        if (!isAdjusting && !isWalkingAnchored) return;
-
-        e.preventDefault();
-        if (isWalkingAnchored) {
-            const { forward } = getCameraHorizontalBasis();
-            const step = e.deltaY < 0 ? 0.35 : -0.35;
-            state.manualWalkOffset.east += forward.x * step;
-            state.manualWalkOffset.north += (-forward.z) * step;
-            syncPivotFromTopographicPose();
-        } else {
-            state.floorAimLocked = true;
-            triggerScalingDimensions(850);
-            const factor = e.deltaY < 0 ? 1.07 : 0.93;
-            window.LocusphereEngine.applyDeltaTransform({ scaleFactor: factor });
-        }
-    }, { passive: false });
-}
-
-/* ==========================================
-   ARRANQUE DE CÁMARA SIEMPRE VIVA, GPS Y SENSORES
-   ========================================== */
-
-let gpsWatchId = null;
-
-function revealCameraFeed() {
-    document.getElementById('cameraFallback')?.classList.add('hidden');
-    document.getElementById('btnWakeCamera')?.classList.add('hidden');
-}
-
-function showWakeCameraButton() {
-    if (state.xrActive) return;
-    document.getElementById('btnWakeCamera')?.classList.remove('hidden');
-}
-
-async function ensureVideoPlayback(video) {
-    if (!video || !video.srcObject || state.xrActive) return false;
-    video.muted = true;
-    video.defaultMuted = true;
-    video.playsInline = true;
-    video.setAttribute('playsinline', '');
-    video.setAttribute('webkit-playsinline', '');
-    video.setAttribute('muted', '');
-
-    try {
-        await video.play();
-        if (video.videoWidth > 0 || video.readyState >= 2 || !video.paused) {
-            revealCameraFeed();
-            return true;
-        }
-        showWakeCameraButton();
-        return false;
-    } catch (_) {
-        showWakeCameraButton();
-        return false;
-    }
-}
-
-async function startCameraStream(forceRetry = false) {
-    if (state.xrActive) return true;
-
-    const video = document.getElementById('bg-camera');
-    const fallback = document.getElementById('cameraFallback');
-    if (!video) return false;
-
-    if (forceRetry) {
-        state.cameraPermissionDenied = false;
-    }
-
-    if (state.cameraStream) {
-        const videoTracks = state.cameraStream.getVideoTracks();
-        const hasLiveTrack = state.cameraStream.active && videoTracks.some((t) => t.readyState === 'live');
-        if (hasLiveTrack) {
-            if (video.srcObject !== state.cameraStream) {
-                video.srcObject = state.cameraStream;
-            }
-            return ensureVideoPlayback(video);
-        }
-        videoTracks.forEach((t) => t.stop());
-        state.cameraStream = null;
-    }
-
-    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-        fallback?.classList.remove('hidden');
-        showWakeCameraButton();
-        return false;
-    }
-
-    const onFramesReady = () => revealCameraFeed();
-    video.addEventListener('loadeddata', onFramesReady, { once: true });
-    video.addEventListener('canplay', onFramesReady, { once: true });
-    video.addEventListener('playing', onFramesReady, { once: true });
-
-    try {
-        let stream = null;
-
-        try {
-            stream = await navigator.mediaDevices.getUserMedia({
-                video: { facingMode: { exact: 'environment' } },
-                audio: false
-            });
-        } catch (exactErr) {
-            if (exactErr && (exactErr.name === 'NotAllowedError' || exactErr.name === 'PermissionDeniedError')) {
-                throw exactErr;
-            }
-
-            try {
-                const devices = await navigator.mediaDevices.enumerateDevices();
-                const videoInputs = devices.filter((d) => d.kind === 'videoinput');
-                const rearCam = videoInputs.find((d) =>
-                    /back|rear|environment|trasera|arrière|rück/i.test(d.label)
-                ) || (videoInputs.length > 1 ? videoInputs[videoInputs.length - 1] : null);
-
-                if (rearCam && rearCam.deviceId) {
-                    stream = await navigator.mediaDevices.getUserMedia({
-                        video: { deviceId: { exact: rearCam.deviceId } },
-                        audio: false
-                    });
-                }
-            } catch (_) {}
-
-            if (!stream) {
-                stream = await navigator.mediaDevices.getUserMedia({
-                    video: { facingMode: 'environment' },
-                    audio: false
-                });
-            }
-        }
-
-        if (state.xrActive) {
-            stream.getTracks().forEach((t) => t.stop());
-            return true;
-        }
-
-        state.cameraStream = stream;
-        state.cameraPermissionDenied = false;
-        video.srcObject = stream;
-
-        const playing = await ensureVideoPlayback(video);
-        if (playing) {
-            revealCameraFeed();
-        }
-        return playing;
-    } catch (err) {
-        console.warn('Camera fallback:', err);
-        fallback?.classList.remove('hidden');
-        showWakeCameraButton();
-
-        if (err && (err.name === 'NotAllowedError' || err.name === 'PermissionDeniedError')) {
-            state.cameraPermissionDenied = true;
-            showStatus(I18N[state.lang].status_camera_denied);
-        }
-        return false;
-    }
-}
-
-function installZeroFrictionRecovery() {
-    const video = document.getElementById('bg-camera');
-
-    const handleUserGestureRecovery = async () => {
-        if (
-            state.xrSupported &&
-            !state.xrActive &&
-            !state.userDisabledXr &&
-            state.xrInterruptedBySystem &&
-            hasActiveModelInScene()
-        ) {
-            const resumed = await enterWebXRSession(true);
-            if (resumed) return;
-        }
-
-        if (!state.xrActive && !state.cameraPermissionDenied) {
-            if (state.cameraStream) {
-                const live = state.cameraStream.active &&
-                    state.cameraStream.getVideoTracks().some((t) => t.readyState === 'live');
-                if (live && video && (video.paused || video.readyState < 2)) {
-                    await ensureVideoPlayback(video);
-                } else if (live && video && video.videoWidth > 0) {
-                    revealCameraFeed();
-                } else if (!live) {
-                    await startCameraStream(true);
-                }
-            } else {
-                await startCameraStream(true);
-            }
-        }
-    };
-
-    window.addEventListener('pointerdown', handleUserGestureRecovery, { passive: true });
-    window.addEventListener('pointerup', handleUserGestureRecovery, { passive: true });
-
-    const resumeLiveCameraOnReturn = async () => {
-        if (!state.xrActive && !state.cameraPermissionDenied) {
-            await startCameraStream(true);
-        }
-    };
-
-    document.addEventListener('visibilitychange', () => {
-        if (document.visibilityState === 'visible') {
-            resumeLiveCameraOnReturn();
-        }
-    });
-    window.addEventListener('focus', resumeLiveCameraOnReturn);
-}
-
-async function initCameraAndSensors() {
-    await detectWebXRSupport();
-    installZeroFrictionRecovery();
-
-    await startCameraStream();
-
-    startGpsWatch();
-    window.addEventListener('deviceorientation', handleDeviceOrientation);
-}
-
-function startGpsWatch() {
-    if (!('geolocation' in navigator)) return;
-    if (gpsWatchId !== null) {
-        navigator.geolocation.clearWatch(gpsWatchId);
-    }
-
-    gpsWatchId = navigator.geolocation.watchPosition(
-        (pos) => {
-            const rawLat = pos.coords.latitude;
-            const rawLng = pos.coords.longitude;
-            const rawAlt = pos.coords.altitude || 0;
-            const acc = pos.coords.accuracy || null;
-
-            if (!state.smoothedGps) {
-                state.smoothedGps = { lat: rawLat, lng: rawLng, alt: rawAlt };
-            } else {
-                state.smoothedGps.lat = state.smoothedGps.lat * 0.72 + rawLat * 0.28;
-                state.smoothedGps.lng = state.smoothedGps.lng * 0.72 + rawLng * 0.28;
-                state.smoothedGps.alt = state.smoothedGps.alt * 0.80 + rawAlt * 0.20;
-            }
-
-            state.gps.lat = state.smoothedGps.lat;
-            state.gps.lng = state.smoothedGps.lng;
-            state.gps.alt = state.smoothedGps.alt;
-            state.gps.accuracy = acc;
-            state.gps.ready = true;
-
-            if (!state.xrActive && state.mode === 'viewing' && state.supportLocked && state.worldOriginGps) {
-                updateUserWalkOffsetFromGps(state.gps.lat, state.gps.lng, state.gps.alt, acc);
-            }
-        },
-        (err) => console.warn('GPS pending:', err.message),
-        { enableHighAccuracy: true, maximumAge: 1500 }
-    );
-}
-
-function handleDeviceOrientation(e) {
-    if (state.xrActive) return;
-    if (e.alpha === null || e.beta === null || e.gamma === null) return;
-    state.hasGyroData = true;
-
-    const deg2rad = Math.PI / 180;
-    const alpha = e.alpha * deg2rad;
-    const beta = e.beta * deg2rad;
-    const gamma = e.gamma * deg2rad;
-
-    const rawAngle = (window.screen.orientation && typeof window.screen.orientation.angle === 'number')
-        ? window.screen.orientation.angle
-        : (typeof window.orientation === 'number' ? window.orientation : 0);
-    const orient = rawAngle * deg2rad;
-
-    const viewportLandscape = window.innerWidth > window.innerHeight;
-    const sensorSideways = Math.abs(e.gamma) > 54 && Math.abs(e.beta) < 42;
-    const sensorUpright = Math.abs(e.gamma) < 38 || Math.abs(e.beta) > 52;
-    if (viewportLandscape || sensorSideways) {
-        setImmersiveLandscape(true);
-    } else if (!viewportLandscape && sensorUpright) {
-        setImmersiveLandscape(false);
-    }
-
-    const euler = new THREE.Euler(beta, alpha, -gamma, 'YXZ');
-    const q = new THREE.Quaternion().setFromEuler(euler);
-    const q1 = new THREE.Quaternion(-Math.sqrt(0.5), 0, 0, Math.sqrt(0.5));
-    q.multiply(q1);
-    const q2 = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), -orient);
-    q.multiply(q2);
-
-    if (state.manualCameraYaw !== 0) {
-        const qManual = new THREE.Quaternion().setFromAxisAngle(_upAxis, state.manualCameraYaw);
-        q.premultiply(qManual);
-    }
-    targetCameraQuat.copy(q);
-}
-
-async function requestIOSGyroPermissionIfNeeded() {
-    if (state.xrSupported) return;
-    if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
-        try {
-            await DeviceOrientationEvent.requestPermission();
-        } catch (_) {}
-    }
-}
-
-function updateXrPhysicalOrientation() {
-    if (!state.xrActive || !renderer?.xr?.isPresenting) return;
-    const xrCam = renderer.xr.getCamera();
-    xrCam.getWorldQuaternion(_xrCamQuat);
-
-    _xrUpVec.set(0, 1, 0).applyQuaternion(_xrCamQuat);
-    _xrRightVec.set(1, 0, 0).applyQuaternion(_xrCamQuat);
-
-    const upVertical = Math.abs(_xrUpVec.y);
-    const rightVertical = Math.abs(_xrRightVec.y);
-
-    if (!state.isLandscapeImmersive && rightVertical > 0.72 && upVertical < 0.48) {
-        setImmersiveLandscape(true);
-    } else if (state.isLandscapeImmersive && upVertical > 0.65 && rightVertical < 0.52) {
-        setImmersiveLandscape(false);
-    }
-}
-
-function animate() {
-    renderer.setAnimationLoop((timestamp, frame) => {
-        if (state.xrActive) {
-            updateXrPhysicalOrientation();
-
-            const needsAutoFloor = isAdjustingMode() && !state.floorAimLocked;
-            const needsInitialFloorSnap = state.snapToNextDetectedFloor;
-
-            if (needsAutoFloor || needsInitialFloorSnap) {
-                if (!xrHitTestRequested && state.xrSession && typeof state.xrSession.requestHitTestSource === 'function') {
-                    xrHitTestRequested = true;
-                    state.xrSession.requestReferenceSpace('viewer').then((viewerSpace) => {
-                        if (!state.xrSession) return null;
-                        return state.xrSession.requestHitTestSource({ space: viewerSpace });
-                    }).then((source) => {
-                        if (source && state.xrActive) {
-                            xrHitTestSource = source;
-                        }
-                    }).catch(() => {});
-                }
-
-                if (needsInitialFloorSnap && frame && xrHitTestSource) {
-                    try {
-                        const refSpace = renderer.xr.getReferenceSpace();
-                        const hits = frame.getHitTestResults(xrHitTestSource);
-                        if (refSpace && hits && hits.length > 0) {
-                            const hitPose = hits[0].getPose(refSpace);
-                            if (hitPose) {
-                                state.detectedFloorY = hitPose.transform.position.y;
-                                state.pose.z = state.detectedFloorY;
-                                state.snapToNextDetectedFloor = false;
-                                syncPivotFromTopographicPose();
-                            }
-                        }
-                    } catch (_) {}
-                } else if (needsAutoFloor) {
-                    updateAutoFloorPlacement(frame);
-                }
-            }
-        } else {
-            if (state.hasGyroData) {
-                camera.quaternion.slerp(targetCameraQuat, 0.35);
-            }
-            if (isAdjustingMode() && !state.floorAimLocked) {
-                updateAutoFloorPlacement(null);
-            }
-        }
-
-        renderer.render(scene, camera);
-        updateGroundCircleOverlay();
-        updateDimensionOverlay();
-    });
-}
-
-/* ==========================================
-   SISTEMA DE VALORACIÓN Y CURADURÍA REVERSIBLE
-   ========================================== */
-
-function getVotedAnchorsMap() {
-    try {
-        const raw = localStorage.getItem(VOTED_STORAGE_KEY);
-        if (!raw) return {};
-        const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed)) {
-            const migrated = {};
-            parsed.forEach((id) => { migrated[id] = 5; });
-            return migrated;
-        }
-        return (parsed && typeof parsed === 'object') ? parsed : {};
-    } catch (_) {
-        return {};
-    }
-}
-
-function getDeviceVoteForAnchor(anchorId) {
-    if (!anchorId) return null;
-    const map = getVotedAnchorsMap();
-    const score = Number(map[anchorId]);
-    return Number.isFinite(score) && score >= 1 && score <= 5 ? score : null;
-}
-
-function saveDeviceVoteForAnchor(anchorId, score) {
-    if (!anchorId) return;
-    try {
-        const map = getVotedAnchorsMap();
-        map[anchorId] = score;
-        localStorage.setItem(VOTED_STORAGE_KEY, JSON.stringify(map));
-    } catch (_) {}
-}
-
-function getReportedAnchorsMap() {
-    try {
-        const raw = localStorage.getItem(REPORTED_STORAGE_KEY);
-        if (!raw) return {};
-        const parsed = JSON.parse(raw);
-        return (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) ? parsed : {};
-    } catch (_) {
-        return {};
-    }
-}
-
-function getDeviceReportForAnchor(anchorId) {
-    if (!anchorId) return null;
-    const map = getReportedAnchorsMap();
-    const reason = map[anchorId];
-    return REASON_COLUMN_MAP[reason] ? reason : null;
-}
-
-function setDeviceReportForAnchor(anchorId, reasonOrNull) {
-    if (!anchorId) return;
-    try {
-        const map = getReportedAnchorsMap();
-        if (reasonOrNull && REASON_COLUMN_MAP[reasonOrNull]) {
-            map[anchorId] = reasonOrNull;
-        } else {
-            delete map[anchorId];
-        }
-        localStorage.setItem(REPORTED_STORAGE_KEY, JSON.stringify(map));
-    } catch (_) {}
-}
-
-function renderReportUI(anchor) {
-    const reportBtn = document.getElementById('btnReportAnchor');
-    if (!anchor) return;
-
-    const myReason = getDeviceReportForAnchor(anchor.id);
-
-    if (reportBtn) {
-        reportBtn.classList.toggle('is-reported', Boolean(myReason));
-    }
-
-    document.querySelectorAll('#reportReasonsList .report-reason-btn').forEach((btn) => {
-        const reason = btn.dataset.reason;
-        const col = REASON_COLUMN_MAP[reason];
-        const count = Math.max(0, Number(anchor[col]) || 0);
-        const countEl = btn.querySelector('.report-reason-count');
-        if (countEl) {
-            countEl.textContent = String(count);
-        }
-        btn.classList.toggle('selected', myReason === reason);
-    });
-}
-
-function closeReportPickerDrawer() {
-    document.getElementById('reportPickerDrawer')?.classList.add('hidden');
-    document.getElementById('btnReportAnchor')?.classList.remove('is-open');
-}
-
-function toggleReportPickerDrawer() {
-    if (!state.activeAnchor || state.isCreatorPreview) return;
-
-    const drawer = document.getElementById('reportPickerDrawer');
-    const btn = document.getElementById('btnReportAnchor');
-    if (!drawer) return;
-
-    renderReportUI(state.activeAnchor);
-
-    const willOpen = drawer.classList.contains('hidden');
-    closeRatingPickerDrawer();
-    drawer.classList.toggle('hidden', !willOpen);
-    btn?.classList.toggle('is-open', willOpen);
-}
-
-async function handleAnchorReportSelection(reason) {
-    if (!state.activeAnchor || state.isCreatorPreview || !REASON_COLUMN_MAP[reason]) return;
-    const anchor = state.activeAnchor;
-    const previousReason = getDeviceReportForAnchor(anchor.id);
-
-    let newReason = null;
-    let statusMessage = '';
-
-    if (previousReason === reason) {
-        const col = REASON_COLUMN_MAP[reason];
-        anchor[col] = Math.max(0, (Number(anchor[col]) || 0) - 1);
-        newReason = null;
-        setDeviceReportForAnchor(anchor.id, null);
-        statusMessage = I18N[state.lang].status_report_removed;
-    } else if (previousReason) {
-        const oldCol = REASON_COLUMN_MAP[previousReason];
-        const newCol = REASON_COLUMN_MAP[reason];
-        anchor[oldCol] = Math.max(0, (Number(anchor[oldCol]) || 0) - 1);
-        anchor[newCol] = (Number(anchor[newCol]) || 0) + 1;
-        newReason = reason;
-        setDeviceReportForAnchor(anchor.id, reason);
-        statusMessage = I18N[state.lang].status_report_updated;
-    } else {
-        const newCol = REASON_COLUMN_MAP[reason];
-        anchor[newCol] = (Number(anchor[newCol]) || 0) + 1;
-        newReason = reason;
-        setDeviceReportForAnchor(anchor.id, reason);
-        statusMessage = I18N[state.lang].status_reported;
-    }
-
-    renderReportUI(anchor);
-    showStatus(statusMessage);
-
-    if (supabaseClient) {
-        const { data, error } = await supabaseClient.rpc('gestionar_reporte_ancla', {
-            p_anchor_id: anchor.id,
-            p_nuevo_motivo: newReason,
-            p_motivo_anterior: previousReason
-        });
-
-        if (!error && data && data.ok) {
-            if (typeof data.reportes_inappropriate === 'number') anchor.reportes_inappropriate = data.reportes_inappropriate;
-            if (typeof data.reportes_accuracy === 'number') anchor.reportes_accuracy = data.reportes_accuracy;
-            if (typeof data.reportes_copyright === 'number') anchor.reportes_copyright = data.reportes_copyright;
-
-            const prevCat = anchor.categoria;
-            if (data.categoria && data.categoria !== prevCat) {
-                anchor.categoria = data.categoria;
-                populateAnchorCardUI(anchor, false);
-                if (currentModelWrapper) {
-                    applyTranslucentSoulStyle(
-                        currentModelWrapper,
-                        anchor.categoria,
-                        anchor,
-                        isExternalByosAnchor(anchor)
-                    );
-                }
-                if (anchor.categoria === 'vision') {
-                    showStatus(I18N[state.lang].status_reclassified_vision);
-                }
-            } else {
-                renderReportUI(anchor);
-            }
-
-            if (data.oculto === true) {
-                showStatus(I18N[state.lang].status_hidden_by_community);
-            }
-        }
-    }
-}
-
-function closeRatingPickerDrawer() {
-    document.getElementById('ratingPickerDrawer')?.classList.add('hidden');
-}
-
-function renderRatingUI(anchor, isLocalDraft = false) {
-    const ratingSection = document.getElementById('ratingSection');
-    const rateBtn = document.getElementById('btnTriggerRate');
-    const summaryEl = document.getElementById('ratingSummary');
-    if (!ratingSection || !rateBtn || !summaryEl) return;
-
-    closeRatingPickerDrawer();
-
-    const isCommercial = anchor?.categoria === 'comercial';
-    if (isLocalDraft || state.isCreatorPreview || isCommercial || !anchor) {
-        ratingSection.classList.add('hidden');
-        return;
-    }
-
-    ratingSection.classList.remove('hidden');
-
-    const votes = Math.max(0, anchor.estrellas_votos || 0);
-    const sum = Math.max(0, anchor.estrellas_suma || 0);
-    const avg = votes > 0 ? (sum / votes) : 0;
-    const rounded = Math.round(avg);
-
-    document.querySelectorAll('#ratingStarsDisplay .passive-star').forEach((star) => {
-        const val = Number(star.dataset.star);
-        star.classList.toggle('filled', votes > 0 && val <= rounded);
-    });
-
-    summaryEl.textContent = votes > 0
-        ? `${avg.toFixed(1)} (${votes})`
-        : I18N[state.lang].no_votes_yet;
-
-    const myPreviousScore = getDeviceVoteForAnchor(anchor.id);
-    const hasVoted = myPreviousScore !== null;
-
-    rateBtn.classList.toggle('has-halo', !hasVoted);
-    rateBtn.classList.toggle('is-voted', hasVoted);
-    rateBtn.textContent = hasVoted
-        ? I18N[state.lang].rated_btn
-        : I18N[state.lang].rate_btn;
-
-    document.querySelectorAll('#ratingPickerStars .picker-star-btn').forEach((btn) => {
-        const val = Number(btn.dataset.star);
-        btn.classList.toggle('selected', hasVoted && val === myPreviousScore);
-    });
-}
-
-async function submitAnchorRating(score) {
-    if (!state.activeAnchor) return;
-    const anchor = state.activeAnchor;
-    const previousScore = getDeviceVoteForAnchor(anchor.id);
-    const preserveExt = isExternalByosAnchor(anchor);
-
-    if (previousScore !== null) {
-        if (previousScore === score) {
-            closeRatingPickerDrawer();
-            return;
-        }
-        const diff = score - previousScore;
-        anchor.estrellas_suma = Math.max(1, (anchor.estrellas_suma || previousScore) + diff);
-        saveDeviceVoteForAnchor(anchor.id, score);
-        renderRatingUI(anchor, false);
-        showStatus(I18N[state.lang].status_vote_updated);
-
-        if (currentModelWrapper) {
-            applyTranslucentSoulStyle(currentModelWrapper, anchor.categoria || 'vision', anchor, preserveExt);
-        }
-
-        if (supabaseClient) {
-            await supabaseClient.rpc('votar_ancla', {
-                anchor_id: anchor.id,
-                puntuacion: diff
-            });
-        }
-        return;
-    }
-
-    anchor.estrellas_suma = (anchor.estrellas_suma || 0) + score;
-    anchor.estrellas_votos = (anchor.estrellas_votos || 0) + 1;
-    saveDeviceVoteForAnchor(anchor.id, score);
-    renderRatingUI(anchor, false);
-    showStatus(I18N[state.lang].status_voted);
-
-    if (currentModelWrapper) {
-        applyTranslucentSoulStyle(currentModelWrapper, anchor.categoria || 'vision', anchor, preserveExt);
-    }
-
-    if (supabaseClient) {
-        await supabaseClient.rpc('votar_ancla', {
-            anchor_id: anchor.id,
-            puntuacion: score
-        });
-    }
-}
-
-/* ==========================================
-   FLUJO UNIFICADO: AJUSTAR · ANCLAR · COMPARTIR
-   ========================================== */
-
-function showStatus(text) {
-    const pill = document.getElementById('statusPill');
-    if (!pill) return;
-    pill.textContent = text;
-    pill.classList.remove('hidden');
-    pill.style.opacity = '1';
-    clearTimeout(pill._timer);
-    clearTimeout(pill._hideTimer);
-    pill._timer = setTimeout(() => {
-        pill.style.opacity = '0';
-        pill._hideTimer = setTimeout(() => pill.classList.add('hidden'), 400);
-    }, 3400);
-}
-
-function populateAnchorCardUI(anchor, isLocalDraft = false) {
-    const card = document.getElementById('anchorCard');
-    if (!card || !anchor) return;
-
-    const category = anchor.categoria || 'vision';
-    card.dataset.category = category;
-    updateDimensionCategory(category);
-    updateScaleBadgeUI();
-
-    const titleEl = document.getElementById('anchorTitle');
-    if (titleEl) titleEl.textContent = anchor.titulo || I18N[state.lang].untitled;
-
-    const catLabels = {
-        memoria: I18N[state.lang].cat_memoria,
-        vision: I18N[state.lang].cat_vision,
-        comercial: I18N[state.lang].cat_comercial
-    };
-    const badgeEl = document.getElementById('anchorCategoryBadge');
-    if (badgeEl) badgeEl.textContent = catLabels[category] || catLabels.vision;
-
-    const countdownEl = document.getElementById('anchorCountdown');
-    if (countdownEl) {
-        if (category === 'comercial' && anchor.expira_en) {
-            const msLeft = Math.max(0, new Date(anchor.expira_en) - Date.now());
-            const daysLeft = Math.ceil(msLeft / (1000 * 60 * 60 * 24));
-            countdownEl.textContent = `${daysLeft}d`;
-            countdownEl.classList.remove('hidden');
-        } else {
-            countdownEl.classList.add('hidden');
-        }
-    }
-
-    renderRatingUI(anchor, isLocalDraft);
-    closeReportPickerDrawer();
-
-    const reportBtn = document.getElementById('btnReportAnchor');
-    const canReport = !isLocalDraft && !state.isCreatorPreview && Boolean(anchor.id);
-    if (reportBtn) {
-        if (canReport) {
-            renderReportUI(anchor);
-            reportBtn.title = I18N[state.lang].report_tooltip;
-            reportBtn.setAttribute('aria-label', I18N[state.lang].report_tooltip);
-            reportBtn.classList.remove('hidden');
-        } else {
-            reportBtn.classList.add('hidden');
-        }
-    }
-
-    const metaRow = document.getElementById('anchorMetaRow');
-    const descEl = document.getElementById('anchorDesc');
-    const linkEl = document.getElementById('anchorLink');
-
-    if (anchor.descripcion && descEl) {
-        descEl.textContent = anchor.descripcion;
-        descEl.classList.remove('hidden');
-    } else if (descEl) {
-        descEl.textContent = '';
-        descEl.classList.add('hidden');
-    }
-
-    let hasValidLink = false;
-    if (anchor.enlace_verificado && linkEl) {
-        try {
-            linkEl.href = anchor.enlace_verificado;
-            linkEl.textContent = `↗ ${new URL(anchor.enlace_verificado).hostname}`;
-            linkEl.classList.remove('hidden');
-            hasValidLink = true;
-        } catch (_) {
-            linkEl.classList.add('hidden');
-        }
-    } else {
-        linkEl?.classList.add('hidden');
-    }
-
-    if (metaRow) {
-        metaRow.classList.toggle('hidden', !anchor.descripcion && !hasValidLink);
-    }
-}
-
-function enterAdjustmentMode(mode) {
-    state.mode = mode;
-    state.supportLocked = false;
-    state.floorAimLocked = false;
-    syncHeaderLayoutState();
-    closeRatingPickerDrawer();
-    closeReportPickerDrawer();
-    hideDimensionsImmediately();
-    showGroundCircleImmediately();
-
-    const activeCat = state.activeAnchor?.categoria || state.localDraftAnchor?.categoria || state.selectedCategory || 'vision';
-    updateDimensionCategory(activeCat);
-
-    document.getElementById('fabContainer')?.classList.add('hidden');
-    document.getElementById('anchorCard')?.classList.add('hidden');
-    document.getElementById('tactileHud')?.classList.remove('hidden');
-
-    const supportBanner = document.getElementById('supportReticleBadge');
-    const hintEl = document.getElementById('hudHintText');
-    const confirmBtn = document.getElementById('btnConfirmPlace');
-
-    supportBanner?.classList.remove('hidden');
-
-    if (confirmBtn) confirmBtn.textContent = I18N[state.lang].anchor_btn;
-    if (hintEl) hintEl.textContent = I18N[state.lang].hud_hint;
-}
-
-function lockSupportAndEnterWalkMode(announce = true) {
-    state.supportLocked = true;
-    state.floorAimLocked = true;
-    state.needsRelocalization = false;
-    state.mode = 'viewing';
-    syncHeaderLayoutState();
-    hideDimensionsImmediately();
-    scheduleGroundCircleFadeOut(1800);
-
-    establishWalkOrigin(state.gps.lat, state.gps.lng, state.gps.alt);
-    syncPivotFromTopographicPose();
-
-    document.getElementById('tactileHud')?.classList.add('hidden');
-    document.getElementById('supportReticleBadge')?.classList.add('hidden');
-    document.getElementById('fabContainer')?.classList.remove('hidden');
-
-    if (!state.activeAnchor && state.pendingFile) {
-        state.localDraftAnchor = {
-            id: 'DRAFT_' + Date.now(),
-            titulo: state.pendingFile.name.replace(/\.glb$/i, ''),
-            categoria: state.selectedCategory || 'vision',
-            estrellas_suma: 0,
-            estrellas_votos: 0,
-            isLocalDraft: true
-        };
-        populateAnchorCardUI(state.localDraftAnchor, true);
-    } else if (state.activeAnchor) {
-        populateAnchorCardUI(state.activeAnchor, false);
-    }
-
-    if (state.activeAnchor || state.localDraftAnchor) {
-        document.getElementById('anchorCard')?.classList.remove('hidden');
-    }
-
-    if (announce) {
-        showStatus(I18N[state.lang].status_support_locked);
-    }
-}
-
-function exitAdjustmentMode() {
-    hideDimensionsImmediately();
-    document.getElementById('tactileHud')?.classList.add('hidden');
-    document.getElementById('supportReticleBadge')?.classList.add('hidden');
-    document.getElementById('fabContainer')?.classList.remove('hidden');
-
-    if (state.activeAnchor || state.localDraftAnchor) {
-        lockSupportAndEnterWalkMode(false);
-    } else {
-        state.mode = 'idle';
-        state.supportLocked = false;
-        state.floorAimLocked = false;
-        syncHeaderLayoutState();
-    }
-}
-
-async function handleGlbSelection(file) {
-    if (!file) return;
-
-    if (!state.xrActive && !state.cameraPermissionDenied) {
-        startCameraStream(true);
-    }
-
-    const check = await validateGlbFile(file);
-    if (!check.ok) {
-        showStatus(check.reason === 'too_large'
-            ? I18N[state.lang].status_file_too_large
-            : I18N[state.lang].status_invalid_glb);
-        return;
-    }
-
-    await requestIOSGyroPermissionIfNeeded();
-    if (state.xrSupported && !state.xrActive && !state.userDisabledXr) {
-        const started = await enterWebXRSession(true);
-        if (!started) {
-            state.xrInterruptedBySystem = true;
-            if (!state.cameraPermissionDenied) {
-                startCameraStream(true);
-            }
-        }
-    } else if (!state.xrActive && !state.cameraPermissionDenied) {
-        startCameraStream(true);
-    }
-
-    if (state.pendingBlobUrl) {
-        URL.revokeObjectURL(state.pendingBlobUrl);
-    }
-
-    state.activeAnchor = null;
-    state.localDraftAnchor = null;
-    state.isCreatorPreview = true;
-    state.solidDepthMode = false;
-    state.needsRelocalization = false;
-    state.snapToNextDetectedFloor = false;
-    document.getElementById('btnToggleSolidity')?.classList.remove('chip-btn-active');
-
-    state.pendingFile = file;
-    state.pendingBlobUrl = URL.createObjectURL(file);
-
-    state.worldOriginGps = null;
-    state.userLocalOffset = { east: 0, north: 0, up: 0 };
-    state.manualWalkOffset = { east: 0, north: 0, up: 0 };
-    state.pose.scale = 1.0;
-
-    placeOnFloorInFrontOfCamera(2.4, false);
-
-    try {
-        await loadGlbIntoPivot(state.pendingBlobUrl, {
-            category: state.selectedCategory,
-            anchorOrVital: 1.0,
-            autoFitNew: true,
-            preserveExternalMaterials: false
-        });
-        state.initialScaleOnOpen = state.pose.scale;
-        state.scaleModifiedByUser = false;
-        state.convertedFromMemoriaToMaquette = false;
-        enterAdjustmentMode('placing_new');
-        showStatus(I18N[state.lang].status_loaded);
-    } catch (err) {
-        console.error('GLB load error:', err);
-        state.pendingFile = null;
-        syncHeaderLayoutState();
-        showStatus(I18N[state.lang].status_load_error);
     }
 }
 
 async function publishAnchorToCloud() {
-    const byosInputEl = document.getElementById('inputByosUrl');
-    const byosRaw = byosInputEl ? byosInputEl.value.trim() : '';
-    const isByos = byosRaw.length > 0;
-
-    if (!state.pendingFile && !isByos) {
-        showStatus(I18N[state.lang].status_load_error);
-        return;
-    }
-    if (isByos && !isValidHttpsGlbUrl(byosRaw)) {
-        showStatus(I18N[state.lang].status_invalid_byos);
-        return;
-    }
     if (!supabaseClient) {
-        showStatus(I18N[state.lang].radar_no_db);
+        showStatus('Configura SUPABASE_URL y SUPABASE_ANON_KEY en app.js', 3500);
         return;
     }
 
-    const btn = document.getElementById('btnPublishAnchor');
-    if (btn) btn.disabled = true;
-    showStatus(I18N[state.lang].status_publishing);
+    const publishBtn = document.getElementById('btnPublishAnchor');
+    const titleVal = document.getElementById('inputTitle').value.trim();
+    const descVal = document.getElementById('inputDesc').value.trim();
+    const linkVal = document.getElementById('inputLink').value.trim();
+    const byosVal = document.getElementById('inputByosUrl').value.trim();
+
+    let finalCategory = state.selectedCategory;
+    if (finalCategory === 'memoria' && Math.abs(state.scaleMultiplier - 1.0) > 0.04) {
+        finalCategory = 'vision';
+        showStatus(t('status_memoria_scaled'), 3200);
+    }
+
+    const plannedGeo = mapPlan?.getPlannedGeo() || null;
+    const existingHasCoords = Boolean(
+        state.activeAnchor &&
+        (Math.abs(Number(state.activeAnchor.lat) || 0) > 0.00001 ||
+         Math.abs(Number(state.activeAnchor.lng) || 0) > 0.00001)
+    );
+
+    if (finalCategory === 'memoria' && !plannedGeo && !existingHasCoords) {
+        document.getElementById('classifyModal')?.classList.add('hidden');
+        showStatus('Memoria requiere ubicación real · Sitúa el edificio en el Mapa GPS', 3200);
+        mapPlan?.open();
+        return;
+    }
+
+    if (byosVal && !isValidExternalByosUrl(byosVal)) {
+        showStatus(t('status_byos_invalid'), 3200);
+        return;
+    }
+
+    publishBtn.disabled = true;
 
     try {
-        const uniqueId = 'LOC_' + Date.now();
-        let publicUrl = '';
-        let storedBytes = 0;
+        let modelUrl = byosVal || (state.activeAnchor && state.activeAnchor.modelo_url) || '';
+        let storageMode = byosVal ? 'external_byos' : ((state.activeAnchor && state.activeAnchor.storage_mode) || 'hosted_stripped');
 
-        if (isByos) {
-            publicUrl = byosRaw;
-            storedBytes = 0;
-        } else {
-            const safeName = state.pendingFile.name.replace(/[^a-zA-Z0-9._-]/g, '_');
-            const storagePath = `${uniqueId}_${safeName}`;
-
-            let uploadBlob = state.pendingFile;
-            if (currentModelWrapper) {
-                try {
-                    uploadBlob = await exportStrippedGlbBlob(currentModelWrapper);
-                } catch (stripErr) {
-                    console.warn('Re-export fallback to original:', stripErr);
-                }
+        if (!byosVal && state.pendingFile && currentModelWrapper) {
+            if (state.pendingFile.size > MAX_HOSTED_RAW_BYTES) {
+                throw new Error('FILE_TOO_HEAVY');
             }
 
-            if (uploadBlob.size > MAX_HOSTED_STRIPPED_BYTES) {
-                showStatus(I18N[state.lang].status_file_too_large);
-                return;
+            showStatus(t('status_stripping'), 4500);
+            const strippedBlob = await exportStrippedGlbBlob(currentModelWrapper);
+
+            if (strippedBlob.size > MAX_HOSTED_STRIPPED_BYTES) {
+                throw new Error('FILE_TOO_HEAVY');
             }
 
-            const uploadFile = new File([uploadBlob], storagePath, { type: 'model/gltf-binary' });
-
-            const { error: uploadErr } = await supabaseClient.storage
+            showStatus(t('status_publishing'), 4500);
+            const safeName = `${Date.now()}_${Math.random().toString(36).slice(2, 8)}.glb`;
+            const { error: uploadError } = await supabaseClient.storage
                 .from(STORAGE_BUCKET)
-                .upload(storagePath, uploadFile, {
+                .upload(safeName, strippedBlob, {
                     contentType: 'model/gltf-binary',
-                    upsert: true
+                    upsert: false
                 });
-            if (uploadErr) throw uploadErr;
 
-            const { data: pubData } = supabaseClient.storage.from(STORAGE_BUCKET).getPublicUrl(storagePath);
-            publicUrl = pubData.publicUrl;
-            storedBytes = uploadBlob.size;
+            if (uploadError) throw uploadError;
+
+            const { data: pubData } = supabaseClient.storage
+                .from(STORAGE_BUCKET)
+                .getPublicUrl(safeName);
+            modelUrl = pubData.publicUrl;
+            storageMode = 'hosted_stripped';
         }
 
-        // La capa Memoria siempre se publica a escala real 1:1
-        const finalCategory = state.selectedCategory;
-        const finalScale = finalCategory === 'memoria' ? 1.0 : state.pose.scale;
+        const expiraEn = finalCategory === 'comercial'
+            ? new Date(Date.now() + state.commercialDays * 86400000).toISOString()
+            : null;
 
-        let expiraEn = null;
-        if (finalCategory === 'comercial') {
-            const expDate = new Date(Date.now() + state.commercialDays * 24 * 60 * 60 * 1000);
-            expiraEn = expDate.toISOString();
-        } else if (isByos) {
-            const pilotExp = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
-            expiraEn = pilotExp.toISOString();
-        }
+        // Solo se persiste la verdad geográfica fijada en el mapa (nunca ajustes manuales de calle)
+        const finalLat = plannedGeo
+            ? plannedGeo.lat
+            : (existingHasCoords ? Number(state.activeAnchor.lat) : 0);
+        const finalLng = plannedGeo
+            ? plannedGeo.lng
+            : (existingHasCoords ? Number(state.activeAnchor.lng) : 0);
+        const finalAzimut = plannedGeo
+            ? plannedGeo.azimut
+            : (existingHasCoords ? Number(state.activeAnchor.azimut) || 0 : 0);
 
-        const titleEl = document.getElementById('inputTitle');
-        const descEl = document.getElementById('inputDesc');
-        const linkEl = document.getElementById('inputLink');
-        const titleInput = titleEl ? titleEl.value.trim() : '';
-        const descInput = descEl ? descEl.value.trim() : '';
-        const linkInput = linkEl ? linkEl.value.trim() : '';
-
-        const fallbackName = isByos
-            ? decodeURIComponent(byosRaw.split('/').pop()?.split('?')[0] || 'BYOS').replace(/\.glb$/i, '')
-            : state.pendingFile.name.replace(/\.glb$/i, '');
-
-        const observer = getObserverTopographicOffset();
-        const relX = state.pose.x - observer.east;
-        const relY = state.pose.y - observer.north;
-        const relZ = state.pose.z - observer.up;
-
-        const baseRecord = {
-            id: uniqueId,
-            titulo: titleInput || fallbackName,
-            descripcion: descInput || null,
-            enlace_verificado: linkInput.startsWith('https://') ? linkInput : null,
+        const payload = {
+            titulo: titleVal || (state.activeAnchor?.titulo) || '',
+            descripcion: descVal || (state.activeAnchor?.descripcion) || '',
+            enlace_url: linkVal || (state.activeAnchor?.enlace_url) || '',
             categoria: finalCategory,
-            url_modelo: publicUrl,
-            lat: state.gps.lat,
-            lng: state.gps.lng,
-            alt: state.gps.alt,
-            pos_x: relX,
-            pos_y: relY,
-            pos_z: relZ,
-            azimut: state.pose.azimut,
-            escala: finalScale,
-            estrellas_suma: 0,
-            estrellas_votos: 0,
+            lat: finalLat,
+            lng: finalLng,
+            alt: 0,
+            azimut: finalAzimut,
+            escala: Number(state.scaleMultiplier.toFixed(3)),
+            pos_x: 0,
+            pos_y: 0,
+            pos_z: 0,
+            modelo_url: modelUrl,
+            storage_mode: storageMode,
             expira_en: expiraEn
         };
 
-        const fullRecord = {
-            ...baseRecord,
-            tamano_bytes: storedBytes,
-            es_externo: isByos
-        };
+        const { data: inserted, error: insertError } = await supabaseClient
+            .from('locus_anchors')
+            .insert([payload])
+            .select()
+            .single();
 
-        let savedRecord = fullRecord;
-        let { error: dbErr } = await supabaseClient.from('locus_anchors').insert([fullRecord]);
+        if (insertError) throw insertError;
 
-        if (dbErr) {
-            const fallbackInsert = await supabaseClient.from('locus_anchors').insert([baseRecord]);
-            if (fallbackInsert.error) throw fallbackInsert.error;
-            savedRecord = baseRecord;
+        state.activeAnchor = inserted;
+        state.pendingFile = null;
+        if (currentModelWrapper) {
+            applyMaterialSoul(currentModelWrapper, finalCategory, state.isSolid);
+            pulseGroundAnchorCircle(finalCategory);
         }
+
+        mapPlan?.setFromAnchor(inserted);
+        document.getElementById('classifyModal').classList.add('hidden');
+        renderAnchorCard(inserted);
+        lockSupportAndEnterWalkMode();
+
+        const shareUrl = `${window.location.origin}${window.location.pathname}?id=${inserted.id}`;
+        window.history.replaceState({}, '', `?id=${inserted.id}`);
+        await copyTextSilent(shareUrl);
+        showStatus(t('status_published'), 3200);
 
         supabaseClient.rpc('purgar_por_presupuesto').then(() => {}).catch(() => {});
-
-        if (titleEl) titleEl.value = '';
-        if (descEl) descEl.value = '';
-        if (linkEl) linkEl.value = '';
-        if (byosInputEl) byosInputEl.value = '';
-        if (state.pendingBlobUrl) {
-            URL.revokeObjectURL(state.pendingBlobUrl);
-            state.pendingBlobUrl = null;
-        }
-
-        document.getElementById('classifyModal')?.classList.add('hidden');
-        state.pendingFile = null;
-        state.localDraftAnchor = null;
-
-        if (isByos && !currentModelWrapper) {
-            await openAnchorInScene(savedRecord, 0, {
-                requireSupportPlacement: false,
-                keepCurrentPose: false,
-                isCreatorPreview: true
-            });
-        } else {
-            state.activeAnchor = savedRecord;
-            state.initialScaleOnOpen = savedRecord.escala || 1.0;
-            state.scaleModifiedByUser = false;
-            state.isCreatorPreview = true;
-            lockSupportAndEnterWalkMode(false);
-        }
-
-        const shareUrl = `${window.location.origin}${window.location.pathname}?id=${uniqueId}`;
-        window.history.replaceState({}, '', `?id=${uniqueId}`);
-
-        if (navigator.clipboard?.writeText) {
-            navigator.clipboard.writeText(shareUrl).catch(() => {});
-        }
-        showStatus(I18N[state.lang].status_published);
-        shareUrlNative(savedRecord.titulo, shareUrl);
     } catch (err) {
-        console.error('Publish error:', err);
-        const detail = err?.message ? ` (${err.message.slice(0, 42)})` : '';
-        showStatus(`${I18N[state.lang].status_save_error}${detail}`);
+        console.error(err);
+        if (err && err.message === 'FILE_TOO_HEAVY') {
+            showStatus(t('status_file_too_heavy'), 3800);
+        } else {
+            showStatus('Error al publicar: ' + (err.message || 'revisa Supabase'), 3600);
+        }
     } finally {
-        if (btn) btn.disabled = false;
+        publishBtn.disabled = false;
     }
 }
 
-async function openAnchorInScene(anchor, distanceMeters = null, options = {}) {
-    const requireSupportPlacement = options.requireSupportPlacement !== false;
-    const showCardImmediately = Boolean(options.showCardImmediately);
-    const keepCurrentPose = Boolean(options.keepCurrentPose);
+/* =========================================================
+   SISTEMA DE VALORACIÓN Y AVISOS DE LA COMUNIDAD
+   ========================================================= */
 
-    state.activeAnchor = anchor;
-    state.localDraftAnchor = null;
-    state.isCreatorPreview = Boolean(options.isCreatorPreview);
-    state.solidDepthMode = false;
-    state.needsRelocalization = false;
-    state.scaleModifiedByUser = false;
-    state.convertedFromMemoriaToMaquette = false;
-    document.getElementById('btnToggleSolidity')?.classList.remove('chip-btn-active');
-    syncHeaderLayoutState();
+function renderAnchorRatingUI(anchor) {
+    const starsDisplay = document.getElementById('ratingStarsDisplay');
+    const summaryEl = document.getElementById('ratingSummary');
+    const triggerBtn = document.getElementById('btnTriggerRate');
+    const pickerDrawer = document.getElementById('ratingPickerDrawer');
+    if (!starsDisplay || !summaryEl || !triggerBtn) return;
 
-    if (!state.xrActive && !state.cameraPermissionDenied) {
-        startCameraStream(true);
+    const totalVotes = Number(anchor?.votos_totales) || 0;
+    const avgRating = Number(anchor?.valoracion_media) || 0;
+    const myVote = anchor?.id ? Number(state.userVotes[anchor.id] || 0) : 0;
+
+    const roundedStars = totalVotes > 0 ? Math.round(avgRating) : 0;
+    starsDisplay.querySelectorAll('.passive-star').forEach((starEl) => {
+        const starVal = Number(starEl.dataset.star);
+        starEl.classList.toggle('filled', starVal <= roundedStars);
+    });
+
+    if (totalVotes === 0) {
+        summaryEl.textContent = t('no_votes_yet');
+    } else {
+        const unit = totalVotes === 1 ? t('votes_singular') : t('votes_plural');
+        summaryEl.textContent = `${avgRating.toFixed(1)} (${totalVotes} ${unit})`;
     }
 
-    if (!keepCurrentPose) {
-        state.manualWalkOffset = { east: 0, north: 0, up: 0 };
-        establishWalkOrigin(state.gps.lat, state.gps.lng, state.gps.alt);
-
-        let effectiveDist = distanceMeters;
-        if (effectiveDist === null && state.gps.ready && typeof anchor.lat === 'number' && typeof anchor.lng === 'number') {
-            effectiveDist = haversineMeters(state.gps.lat, state.gps.lng, anchor.lat, anchor.lng);
-        }
-        const isInSitu = typeof effectiveDist === 'number' && effectiveDist <= IN_SITU_RADIUS_METERS;
-
-        state.pose.scale = anchor.escala || 1.0;
-
-        if (isInSitu && !requireSupportPlacement) {
-            const observer = getObserverTopographicOffset();
-            const initialFloorZ = typeof anchor.pos_z === 'number'
-                ? observer.up + anchor.pos_z
-                : getEffectiveFloorHeight();
-
-            window.LocusphereEngine.setAbsoluteTransform({
-                x: observer.east + (anchor.pos_x ?? 0),
-                y: observer.north + (anchor.pos_y ?? 2.4),
-                z: initialFloorZ,
-                azimut: anchor.azimut ?? 0,
-                scale: state.pose.scale
-            });
-            state.snapToNextDetectedFloor = true;
-        } else {
-            placeOnFloorInFrontOfCamera(2.4, true);
-            state.snapToNextDetectedFloor = true;
-        }
+    if (!anchor?.id) {
+        triggerBtn.classList.add('hidden');
+        pickerDrawer?.classList.add('hidden');
+        state.ratingDrawerOpen = false;
+        return;
     }
 
-    state.initialScaleOnOpen = state.pose.scale;
+    triggerBtn.classList.remove('hidden');
+    if (myVote > 0) {
+        triggerBtn.textContent = `${myVote} ★`;
+        triggerBtn.classList.remove('has-halo');
+        triggerBtn.classList.add('is-voted');
+    } else {
+        triggerBtn.textContent = t('rate_btn');
+        triggerBtn.classList.add('has-halo');
+        triggerBtn.classList.remove('is-voted');
+    }
 
-    const preserveExt = isExternalByosAnchor(anchor);
+    document.querySelectorAll('#ratingPickerStars .picker-star-btn').forEach((btn) => {
+        const starVal = Number(btn.dataset.star);
+        btn.classList.toggle('selected', starVal === myVote);
+    });
+}
+
+async function submitStarVote(stars) {
+    const anchor = state.activeAnchor;
+    if (!anchor || !anchor.id || !supabaseClient) return;
+
+    const prevVotes = Number(anchor.votos_totales) || 0;
+    const prevAvg = Number(anchor.valoracion_media) || 0;
+    const prevMyVote = Number(state.userVotes[anchor.id] || 0);
+
+    let newVotes = prevVotes;
+    let newAvg = prevAvg;
+    if (prevMyVote > 0) {
+        newAvg = prevVotes > 0 ? ((prevAvg * prevVotes) - prevMyVote + stars) / prevVotes : stars;
+    } else {
+        newVotes = prevVotes + 1;
+        newAvg = ((prevAvg * prevVotes) + stars) / newVotes;
+    }
+
+    anchor.votos_totales = newVotes;
+    anchor.valoracion_media = Number(newAvg.toFixed(2));
+    saveUserVote(anchor.id, stars);
+
+    state.ratingDrawerOpen = false;
+    document.getElementById('ratingPickerDrawer')?.classList.add('hidden');
+    renderAnchorRatingUI(anchor);
+    showStatus(t('status_voted'), 1800);
 
     try {
-        await loadGlbIntoPivot(anchor.url_modelo, {
-            category: anchor.categoria || 'vision',
-            anchorOrVital: anchor,
-            autoFitNew: false,
-            preserveExternalMaterials: preserveExt
+        const { data, error } = await supabaseClient.rpc('votar_ancla', {
+            p_ancla_id: anchor.id,
+            p_device_id: state.deviceId,
+            p_estrellas: stars
         });
+        if (error) throw error;
+        if (data && data.length > 0) {
+            anchor.votos_totales = data[0].votos_totales;
+            anchor.valoracion_media = data[0].valoracion_media;
+            renderAnchorRatingUI(anchor);
+        }
     } catch (err) {
-        console.error('Error opening model:', err);
-        showStatus(I18N[state.lang].status_load_error);
-        return;
-    }
-
-    populateAnchorCardUI(anchor, false);
-
-    if (showCardImmediately) {
-        lockSupportAndEnterWalkMode(false);
-        showStatus(I18N[state.lang].status_place_support);
-    } else if (requireSupportPlacement) {
-        enterAdjustmentMode('placing_support');
-        showStatus(I18N[state.lang].status_place_support);
-    } else {
-        lockSupportAndEnterWalkMode(false);
+        console.error(err);
+        anchor.votos_totales = prevVotes;
+        anchor.valoracion_media = prevAvg;
+        if (prevMyVote > 0) saveUserVote(anchor.id, prevMyVote);
+        else delete state.userVotes[anchor.id];
+        renderAnchorRatingUI(anchor);
+        showStatus(t('status_vote_error'), 2400);
     }
 }
 
-async function openNearbyRadar() {
-    await requestIOSGyroPermissionIfNeeded();
-    document.getElementById('infoModal')?.classList.add('hidden');
+function renderAnchorReportUI(anchor) {
+    const reportBtn = document.getElementById('btnReportAnchor');
+    const reportDrawer = document.getElementById('reportPickerDrawer');
+    if (!reportBtn || !reportDrawer) return;
 
-    const modal = document.getElementById('radarModal');
-    const list = document.getElementById('radarList');
-    const status = document.getElementById('radarGpsStatus');
-    if (!modal || !list || !status) return;
-
-    modal.classList.remove('hidden');
-    list.innerHTML = '';
-
-    if (!supabaseClient) {
-        status.textContent = I18N[state.lang].radar_no_db;
+    if (!anchor || !anchor.id) {
+        reportBtn.classList.add('hidden');
+        reportDrawer.classList.add('hidden');
+        state.reportDrawerOpen = false;
         return;
     }
 
-    status.textContent = state.gps.ready
-        ? `${state.gps.lat.toFixed(5)}, ${state.gps.lng.toFixed(5)}`
-        : I18N[state.lang].radar_locating;
+    reportBtn.classList.remove('hidden');
+    const myReason = state.userReports[anchor.id] || '';
+    reportBtn.classList.toggle('is-reported', Boolean(myReason));
+    reportBtn.classList.toggle('is-open', state.reportDrawerOpen);
+
+    const counts = {
+        inappropriate: Number(anchor.reportes_inapropiado) || 0,
+        historical_accuracy: Number(anchor.reportes_rigor) || 0,
+        copyright_spam: Number(anchor.reportes_spam) || 0
+    };
+
+    reportDrawer.querySelectorAll('.report-reason-btn').forEach((btn) => {
+        const reason = btn.dataset.reason;
+        btn.classList.toggle('selected', reason === myReason);
+        const countBadge = btn.querySelector('[data-count-reason]');
+        if (countBadge) {
+            countBadge.textContent = String(counts[reason] || 0);
+        }
+    });
+}
+
+async function toggleReportReason(reason) {
+    const anchor = state.activeAnchor;
+    if (!anchor || !anchor.id || !supabaseClient) return;
+
+    const prevReason = state.userReports[anchor.id] || '';
+    const isRemoving = prevReason === reason;
+    const nextReason = isRemoving ? '' : reason;
+
+    const reasonToField = {
+        inappropriate: 'reportes_inapropiado',
+        historical_accuracy: 'reportes_rigor',
+        copyright_spam: 'reportes_spam'
+    };
+
+    const prevSnapshot = {
+        reportes_inapropiado: Number(anchor.reportes_inapropiado) || 0,
+        reportes_rigor: Number(anchor.reportes_rigor) || 0,
+        reportes_spam: Number(anchor.reportes_spam) || 0,
+        reportes_count: Number(anchor.reportes_count) || 0
+    };
+
+    if (prevReason && reasonToField[prevReason]) {
+        const prevField = reasonToField[prevReason];
+        anchor[prevField] = Math.max(0, (Number(anchor[prevField]) || 0) - 1);
+    }
+    if (nextReason && reasonToField[nextReason]) {
+        const nextField = reasonToField[nextReason];
+        anchor[nextField] = (Number(anchor[nextField]) || 0) + 1;
+    }
+    anchor.reportes_count =
+        (Number(anchor.reportes_inapropiado) || 0) +
+        (Number(anchor.reportes_rigor) || 0) +
+        (Number(anchor.reportes_spam) || 0);
+
+    saveUserReportReason(anchor.id, nextReason);
+    renderAnchorReportUI(anchor);
+    showStatus(isRemoving ? t('status_report_removed') : t('status_report_saved'), 2100);
+
+    try {
+        const { data, error } = await supabaseClient.rpc('gestionar_reporte_ancla', {
+            p_ancla_id: anchor.id,
+            p_device_id: state.deviceId,
+            p_motivo: reason
+        });
+        if (error) throw error;
+        if (data && data.length > 0) {
+            const row = data[0];
+            anchor.reportes_inapropiado = Number(row.reportes_inapropiado) || 0;
+            anchor.reportes_rigor = Number(row.reportes_rigor) || 0;
+            anchor.reportes_spam = Number(row.reportes_spam) || 0;
+            anchor.reportes_count = Number(row.reportes_count) || 0;
+            if (!row.mi_motivo) saveUserReportReason(anchor.id, '');
+            else saveUserReportReason(anchor.id, row.mi_motivo);
+            renderAnchorReportUI(anchor);
+        }
+    } catch (err) {
+        console.error(err);
+        Object.assign(anchor, prevSnapshot);
+        saveUserReportReason(anchor.id, prevReason);
+        renderAnchorReportUI(anchor);
+        showStatus(t('status_report_error'), 2400);
+    }
+}
+
+/* =========================================================
+   TARJETA DE ANCLA (LÁMINA MINIMALISTA)
+   ========================================================= */
+
+function renderAnchorCard(anchor) {
+    const card = document.getElementById('anchorCard');
+    const badge = document.getElementById('anchorCategoryBadge');
+    const scaleBadge = document.getElementById('anchorScaleBadge');
+    const countdown = document.getElementById('anchorCountdown');
+    const title = document.getElementById('anchorTitle');
+    const metaRow = document.getElementById('anchorMetaRow');
+    const desc = document.getElementById('anchorDesc');
+    const link = document.getElementById('anchorLink');
+
+    const cat = anchor.categoria || 'vision';
+    const pal = SOUL_PALETTE[cat] || SOUL_PALETTE.vision;
+
+    card.dataset.category = cat;
+    badge.textContent = state.lang === 'en' ? pal.labelEn : pal.labelEs;
+    title.textContent = anchor.titulo || t('untitled');
+
+    const sc = Number(anchor.escala) || 1.0;
+    if (Math.abs(sc - 1.0) <= 0.04) {
+        scaleBadge.textContent = '1:1';
+    } else {
+        scaleBadge.textContent = `×${sc.toFixed(1)}`;
+    }
+    scaleBadge.classList.remove('hidden');
+
+    mapPlan?.syncBadges();
+
+    const hasDesc = Boolean(anchor.descripcion && anchor.descripcion.trim());
+    const hasLink = Boolean(anchor.enlace_url && anchor.enlace_url.trim());
+
+    if (hasDesc) {
+        desc.textContent = anchor.descripcion.trim();
+        desc.classList.remove('hidden');
+    } else {
+        desc.classList.add('hidden');
+    }
+
+    if (hasLink) {
+        const cleanUrl = anchor.enlace_url.trim();
+        link.href = cleanUrl;
+        try {
+            link.textContent = new URL(cleanUrl).hostname.replace(/^www\./, '');
+        } catch (_) {
+            link.textContent = 'Enlace';
+        }
+        link.classList.remove('hidden');
+    } else {
+        link.classList.add('hidden');
+    }
+
+    metaRow.classList.toggle('hidden', !hasDesc && !hasLink);
+
+    if (cat === 'comercial' && anchor.expira_en) {
+        const daysLeft = Math.max(0, Math.ceil((new Date(anchor.expira_en).getTime() - Date.now()) / 86400000));
+        const unit = daysLeft === 1 ? t('day_singular') : t('days_plural');
+        countdown.textContent = `${daysLeft} ${unit}`;
+        countdown.classList.remove('hidden');
+    } else {
+        countdown.classList.add('hidden');
+    }
+
+    state.ratingDrawerOpen = false;
+    state.reportDrawerOpen = false;
+    document.getElementById('ratingPickerDrawer')?.classList.add('hidden');
+    document.getElementById('reportPickerDrawer')?.classList.add('hidden');
+    renderAnchorRatingUI(anchor);
+    renderAnchorReportUI(anchor);
+
+    const cardAnchorBtn = document.getElementById('btnCardAnchor');
+    if (cardAnchorBtn) {
+        cardAnchorBtn.textContent = t('anchored_state');
+        cardAnchorBtn.classList.add('chip-btn-anchored');
+    }
+
+    card.classList.remove('hidden');
+}
+
+async function fetchWithTimeout(url, timeoutMs = MODEL_FETCH_TIMEOUT_MS) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+        const response = await fetch(url, { signal: controller.signal });
+        return response;
+    } finally {
+        clearTimeout(timer);
+    }
+}
+
+async function openAnchorInScene(anchor) {
+    state.activeAnchor = anchor;
+    state.pendingFile = null;
+    state.selectedCategory = anchor.categoria || 'vision';
+    state.isSolid = false;
+    state.scaleMultiplier = Number(anchor.escala) || 1.0;
+
+    state.anchorPose.offsetX = Number(anchor.pos_x) || 0;
+    state.anchorPose.offsetY = anchor.pos_y !== undefined ? Number(anchor.pos_y) : -0.95;
+    state.anchorPose.offsetZ = anchor.pos_z !== undefined ? Number(anchor.pos_z) : -2.4;
+    state.anchorPose.rotY = 0;
+    syncPivotFromTopographicPose();
+
+    mapPlan?.setFromAnchor(anchor);
+
+    const solidityBtn = document.getElementById('btnToggleSolidity');
+    if (solidityBtn) {
+        solidityBtn.textContent = t('depth_toggle');
+        solidityBtn.classList.remove('chip-btn-active');
+    }
+
+    renderAnchorCard(anchor);
+    lockSupportAndEnterWalkMode();
+
+    if (anchor.modelo_url) {
+        showStatus(t('status_loading_model'), 4500);
+        try {
+            const resp = await fetchWithTimeout(anchor.modelo_url);
+            if (!resp.ok) throw new Error('HTTP_' + resp.status);
+            const buffer = await resp.arrayBuffer();
+            if (!isValidGlbBinary(buffer)) throw new Error('INVALID_GLB_REMOTE');
+
+            const loader = new GLTFLoader();
+            loader.parse(buffer, '', (gltf) => {
+                mountModelInScene(gltf.scene, anchor.categoria || 'vision', false);
+                showStatus(t('status_anchored_ok'), 2000);
+            }, () => {
+                showStatus(t('status_load_error'), 3200);
+            });
+        } catch (_) {
+            showStatus(t('status_load_error'), 3200);
+        }
+    }
+}
+
+/* =========================================================
+   GPS, ESFERA CERCANA (RADAR) Y ENLACES DIRECTOS
+   ========================================================= */
+
+function initGpsAndCompass() {
+    if ('geolocation' in navigator) {
+        navigator.geolocation.watchPosition(
+            (pos) => {
+                state.gps.lat = pos.coords.latitude;
+                state.gps.lng = pos.coords.longitude;
+                state.gps.ready = true;
+                state.gps.error = null;
+                updateRadarStatusText();
+            },
+            (err) => {
+                state.gps.error = err.code;
+                updateRadarStatusText();
+            },
+            { enableHighAccuracy: true, maximumAge: 5000, timeout: 12000 }
+        );
+    }
+
+    window.addEventListener('deviceorientation', (e) => {
+        if (typeof e.webkitCompassHeading === 'number') {
+            state.headingRad = THREE.MathUtils.degToRad(e.webkitCompassHeading);
+        } else if (typeof e.alpha === 'number') {
+            state.headingRad = THREE.MathUtils.degToRad(360 - e.alpha);
+        }
+    });
+}
+
+function updateRadarStatusText() {
+    const statusEl = document.getElementById('radarGpsStatus');
+    if (!statusEl) return;
+    if (state.gps.ready) {
+        statusEl.textContent = `${t('radar_ready')} · ${state.gps.lat.toFixed(5)}, ${state.gps.lng.toFixed(5)}`;
+    } else if (state.gps.error) {
+        statusEl.textContent = t('radar_denied');
+    } else {
+        statusEl.textContent = t('radar_locating');
+    }
+}
+
+async function loadNearbyAnchors() {
+    const list = document.getElementById('radarList');
+    if (!list) return;
+    updateRadarStatusText();
+
+    if (!supabaseClient) {
+        list.innerHTML = `<div class="radar-empty">Conecta Supabase en app.js para listar anclas.</div>`;
+        return;
+    }
+
+    if (!state.gps.ready) {
+        list.innerHTML = `<div class="radar-empty">${t('radar_locating')}</div>`;
+        return;
+    }
 
     const { data, error } = await supabaseClient.rpc('buscar_anclas_cercanas', {
-        user_lat: state.gps.lat,
-        user_lng: state.gps.lng,
-        limite: 20
+        lat_usuario: state.gps.lat,
+        lng_usuario: state.gps.lng,
+        radio_metros: 200
     });
 
     if (error || !data || data.length === 0) {
-        const empty = document.createElement('div');
-        empty.className = 'radar-empty';
-        empty.textContent = I18N[state.lang].radar_empty;
-        list.appendChild(empty);
+        list.innerHTML = `<div class="radar-empty">${t('radar_empty')}</div>`;
         return;
     }
 
+    list.innerHTML = '';
     data.forEach((item) => {
-        if (item.oculto === true) return;
-
-        const dist = Math.round(item.distancia_metros || 0);
-        const distLabel = dist < 1000 ? `${dist} m` : `${(dist / 1000).toFixed(1)} km`;
-        const votes = Math.max(0, item.estrellas_votos || 0);
-        const scaleLabel = formatArchitecturalScaleRatio(item.escala || 1.0);
-        const ratingLabel = votes > 0
-            ? `L ★ ${(item.estrellas_suma / votes).toFixed(1)}`
-            : `L · ${I18N[state.lang].no_votes_yet}`;
-
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.className = 'radar-item';
+        const distText = item.distancia_metros !== undefined ? `${Math.round(item.distancia_metros)} m` : '';
+        const votesText = Number(item.votos_totales) > 0
+            ? `★ ${Number(item.valoracion_media).toFixed(1)} (${item.votos_totales})`
+            : '';
 
-        const left = document.createElement('div');
-        left.className = 'radar-item-left';
-
-        const dot = document.createElement('span');
-        dot.className = `cat-dot dot-${item.categoria || 'vision'}`;
-
-        const textWrap = document.createElement('div');
-        const titleDiv = document.createElement('div');
-        titleDiv.className = 'radar-item-title';
-        titleDiv.textContent = item.titulo || I18N[state.lang].untitled;
-
-        const metaDiv = document.createElement('div');
-        metaDiv.className = 'radar-item-meta';
-        metaDiv.textContent = `${distLabel} · ${scaleLabel} · ${ratingLabel}`;
-
-        textWrap.append(titleDiv, metaDiv);
-        left.append(dot, textWrap);
-
-        const arrow = document.createElement('span');
-        arrow.textContent = '→';
-        arrow.setAttribute('aria-hidden', 'true');
-
-        btn.append(left, arrow);
-        btn.addEventListener('click', async () => {
-            modal.classList.add('hidden');
-            if (state.xrSupported && !state.xrActive && !state.userDisabledXr) {
-                await enterWebXRSession(true);
-            }
-            openAnchorInScene(item, dist, {
-                requireSupportPlacement: true,
-                showCardImmediately: false,
-                isCreatorPreview: false
-            });
+        btn.innerHTML = `
+            <div class="radar-item-left">
+                <span class="cat-dot dot-${item.categoria || 'vision'}"></span>
+                <div>
+                    <div class="radar-item-title">${escapeHtml(item.titulo || t('untitled'))}</div>
+                    <div class="radar-item-meta">${[distText, votesText].filter(Boolean).join(' · ')}</div>
+                </div>
+            </div>
+            <span>→</span>
+        `;
+        btn.addEventListener('click', () => {
+            document.getElementById('radarModal').classList.add('hidden');
+            openAnchorInScene(item);
         });
         list.appendChild(btn);
     });
 }
 
-async function shareScaledOrOriginalAnchor(anchor) {
-    if (!anchor) return;
+async function checkDirectUrlAnchor() {
+    const params = new URLSearchParams(window.location.search);
+    const id = params.get('id');
+    if (!id || !supabaseClient) return false;
 
-    // Si el usuario escaló el objeto (ej. redujo un monumento Memoria 1:1 a maqueta Ámbar 1:50
-    // o encogió un castillo Visión para ponerlo en una habitación), guardamos una copia ligera
-    // portátil (lat: 0, lng: 0) con esa escala exacta para compartirla por enlace.
-    if (state.scaleModifiedByUser && supabaseClient) {
-        const scaleRatio = formatArchitecturalScaleRatio(state.pose.scale);
-        const maquetteId = 'LOC_' + Date.now();
-        const maquetteCat = anchor.categoria === 'memoria' ? 'vision' : (anchor.categoria || 'vision');
-        const expDate = new Date(Date.now() + 15 * 24 * 60 * 60 * 1000).toISOString();
+    const { data, error } = await supabaseClient
+        .from('locus_anchors')
+        .select('*')
+        .eq('id', id)
+        .single();
 
-        const baseTitle = (anchor.titulo || I18N[state.lang].untitled).replace(/\s*\([^)]*:\d+\)\s*$/, '');
-        const maquetteTitle = scaleRatio === '1:1' ? baseTitle : `${baseTitle} (${scaleRatio})`;
-
-        const maquetteRecord = {
-            id: maquetteId,
-            titulo: maquetteTitle,
-            descripcion: anchor.descripcion || null,
-            enlace_verificado: anchor.enlace_verificado || null,
-            categoria: maquetteCat,
-            url_modelo: anchor.url_modelo,
-            lat: 0,
-            lng: 0,
-            alt: 0,
-            pos_x: 0,
-            pos_y: 2.0,
-            pos_z: -DEFAULT_FLOOR_DROP_METERS,
-            azimut: state.pose.azimut,
-            escala: state.pose.scale,
-            estrellas_suma: 0,
-            estrellas_votos: 0,
-            expira_en: anchor.categoria === 'comercial' ? (anchor.expira_en || expDate) : expDate
-        };
-
-        try {
-            const { error } = await supabaseClient.from('locus_anchors').insert([maquetteRecord]);
-            if (!error) {
-                state.activeAnchor = maquetteRecord;
-                state.initialScaleOnOpen = maquetteRecord.escala;
-                state.scaleModifiedByUser = false;
-                populateAnchorCardUI(maquetteRecord, false);
-
-                const maquetteUrl = `${window.location.origin}${window.location.pathname}?id=${maquetteId}`;
-                window.history.replaceState({}, '', `?id=${maquetteId}`);
-                if (navigator.clipboard?.writeText) {
-                    navigator.clipboard.writeText(maquetteUrl).catch(() => {});
-                }
-                showStatus(I18N[state.lang].status_maquette_shared);
-                shareUrlNative(maquetteTitle, maquetteUrl);
-                return;
-            }
-        } catch (err) {
-            console.warn('Maquette share fallback to original URL:', err);
-        }
+    if (error || !data) {
+        showStatus(t('status_not_found'), 3200);
+        return false;
     }
 
-    const url = `${window.location.origin}${window.location.pathname}?id=${anchor.id}`;
-    shareUrlNative(anchor.titulo, url);
+    if (data.categoria === 'comercial' && data.expira_en && new Date(data.expira_en).getTime() < Date.now()) {
+        showStatus(t('status_not_found'), 3200);
+        return false;
+    }
+
+    await openAnchorInScene(data);
+    return true;
 }
 
-function shareUrlNative(title, url) {
-    if (navigator.share) {
-        navigator.share({ title: `Locusphere · ${title}`, url }).catch(() => {
-            if (navigator.clipboard?.writeText) {
-                navigator.clipboard.writeText(url).then(() => {
-                    showStatus(I18N[state.lang].status_copied);
-                }).catch(() => {});
-            }
-        });
-    } else if (navigator.clipboard?.writeText) {
-        navigator.clipboard.writeText(url).then(() => {
-            showStatus(I18N[state.lang].status_copied);
-        }).catch(() => {});
+/* =========================================================
+   UTILIDADES E IDIOMA
+   ========================================================= */
+
+function escapeHtml(str) {
+    return String(str).replace(/[&<>"']/g, (m) => ({
+        '&': '&amp;',
+        '<': '&lt;',
+        '>': '&gt;',
+        '"': '&quot;',
+        "'": '&#39;'
+    }[m]));
+}
+
+async function copyTextSilent(text) {
+    try {
+        await navigator.clipboard.writeText(text);
+    } catch (_) {
+        const tmp = document.createElement('input');
+        tmp.value = text;
+        document.body.appendChild(tmp);
+        tmp.select();
+        document.execCommand('copy');
+        document.body.removeChild(tmp);
     }
 }
 
-function applyLanguage(lang, persistChoice = false) {
-    const resolved = lang === 'es' ? 'es' : 'en';
-    state.lang = resolved;
-    document.documentElement.lang = resolved;
-
-    if (persistChoice) {
-        try {
-            localStorage.setItem(LANG_STORAGE_KEY, resolved);
-        } catch (_) {}
-    }
-
-    document.getElementById('langEs')?.classList.toggle('active', resolved === 'es');
-    document.getElementById('langEn')?.classList.toggle('active', resolved === 'en');
+function setLanguage(lang) {
+    state.lang = lang === 'en' ? 'en' : 'es';
+    document.documentElement.lang = state.lang;
 
     document.querySelectorAll('[data-i18n]').forEach((el) => {
-        const key = el.dataset.i18n;
-        if (I18N[resolved][key]) el.textContent = I18N[resolved][key];
+        const key = el.getAttribute('data-i18n');
+        el.textContent = t(key);
     });
 
-    const inputTitle = document.getElementById('inputTitle');
-    const inputDesc = document.getElementById('inputDesc');
-    const inputLink = document.getElementById('inputLink');
-    const inputByos = document.getElementById('inputByosUrl');
-    if (inputTitle) inputTitle.placeholder = I18N[resolved].placeholder_title;
-    if (inputDesc) inputDesc.placeholder = I18N[resolved].placeholder_desc;
-    if (inputLink) inputLink.placeholder = I18N[resolved].placeholder_link;
-    if (inputByos) inputByos.placeholder = I18N[resolved].placeholder_byos;
+    const solidityBtn = document.getElementById('btnToggleSolidity');
+    if (solidityBtn) {
+        solidityBtn.textContent = state.isSolid ? t('depth_solid') : t('depth_toggle');
+    }
 
-    const currentItem = state.activeAnchor || state.localDraftAnchor;
-    if (currentItem) {
-        const titleEl = document.getElementById('anchorTitle');
-        if (titleEl && !currentItem.titulo) {
-            titleEl.textContent = I18N[resolved].untitled;
-        }
-        const catLabels = {
-            memoria: I18N[resolved].cat_memoria,
-            vision: I18N[resolved].cat_vision,
-            comercial: I18N[resolved].cat_comercial
-        };
-        const badgeEl = document.getElementById('anchorCategoryBadge');
-        if (badgeEl) {
-            badgeEl.textContent = catLabels[currentItem.categoria] || catLabels.vision;
-        }
-        renderRatingUI(currentItem, Boolean(state.localDraftAnchor));
+    document.getElementById('langEs').classList.toggle('active', state.lang === 'es');
+    document.getElementById('langEn').classList.toggle('active', state.lang === 'en');
 
-        const reportBtn = document.getElementById('btnReportAnchor');
-        if (reportBtn) {
-            reportBtn.title = I18N[resolved].report_tooltip;
-            reportBtn.setAttribute('aria-label', I18N[resolved].report_tooltip);
-        }
+    if (state.activeAnchor) {
+        renderAnchorCard(state.activeAnchor);
     }
 }
 
-function on(id, event, handler) {
-    const el = document.getElementById(id);
-    if (el) el.addEventListener(event, handler);
+/* =========================================================
+   LANZADOR DE IAs POR PULSACIÓN LARGA EN (+)
+   ========================================================= */
+
+const AI_PROVIDERS = [
+    {
+        id: 'claude',
+        name: 'Claude',
+        badge: 'MCP · Voz directo',
+        active: true,
+        url: 'https://claude.ai/new'
+    },
+    {
+        id: 'chatgpt',
+        name: 'ChatGPT',
+        badge: 'Actions · Voz directo',
+        active: true,
+        url: 'https://chatgpt.com/'
+    },
+    {
+        id: 'gemini',
+        name: 'Gemini',
+        badge: 'Próximamente',
+        active: false,
+        url: 'https://gemini.google.com/app'
+    }
+];
+
+function openAiLauncherModal() {
+    const modal = document.getElementById('aiLauncherModal');
+    const list = document.getElementById('aiLauncherList');
+    const gpsBadge = document.getElementById('aiLauncherGpsBadge');
+    if (!modal || !list) return;
+
+    const hasGps = state.gps && state.gps.ready && (state.gps.lat !== 0 || state.gps.lng !== 0);
+    if (gpsBadge) {
+        gpsBadge.textContent = hasGps
+            ? `GPS listo · ${state.gps.lat.toFixed(5)}, ${state.gps.lng.toFixed(5)}`
+            : 'Sin GPS · Objeto portátil';
+    }
+
+    list.innerHTML = AI_PROVIDERS.map((ai) => `
+        <button type="button" class="ai-provider-btn" data-ai-id="${ai.id}">
+            <span class="ai-provider-left">
+                <span class="cat-dot ${ai.active ? 'dot-memoria' : 'dot-vision'}"></span>
+                <span>${ai.name}</span>
+            </span>
+            <span class="ai-provider-badge ${ai.active ? 'is-active' : ''}">${ai.badge}</span>
+        </button>
+    `).join('');
+
+    list.querySelectorAll('.ai-provider-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+            const ai = AI_PROVIDERS.find((item) => item.id === btn.dataset.aiId);
+            if (!ai) return;
+
+            if (hasGps && navigator.clipboard) {
+                const coords = `${state.gps.lat.toFixed(6)}, ${state.gps.lng.toFixed(6)}`;
+                navigator.clipboard.writeText(coords).catch(() => {});
+                showStatus(`Coordenadas copiadas (${coords}) · Abre el micro en ${ai.name}`, 3600);
+            } else {
+                showStatus(`Abriendo ${ai.name} · Pulsa el micrófono para dictar`, 2800);
+            }
+
+            modal.classList.add('hidden');
+            window.open(ai.url, '_blank', 'noopener');
+        });
+    });
+
+    modal.classList.remove('hidden');
 }
 
-function bindUIEvents() {
-    on('btnDismissArCompat', 'click', () => {
-        state.arNoticeDismissed = true;
-        document.getElementById('arCompatBanner')?.classList.add('hidden');
-    });
+function setupAddButtonLongPress() {
+    const addBtn = document.getElementById('btnAddVolume');
+    if (!addBtn) return;
 
-    on('btnWakeCamera', 'click', async () => {
-        await requestIOSGyroPermissionIfNeeded();
-        const ok = await startCameraStream(true);
-        if (!ok) {
-            showStatus(I18N[state.lang].status_camera_denied);
+    let pressTimer = null;
+    let longPressTriggered = false;
+
+    const startPress = () => {
+        longPressTriggered = false;
+        clearTimeout(pressTimer);
+        pressTimer = setTimeout(() => {
+            longPressTriggered = true;
+            if (navigator.vibrate) navigator.vibrate(25);
+            openAiLauncherModal();
+        }, 450);
+    };
+
+    const cancelPress = () => {
+        clearTimeout(pressTimer);
+    };
+
+    addBtn.addEventListener('pointerdown', startPress);
+    addBtn.addEventListener('pointerup', cancelPress);
+    addBtn.addEventListener('pointerleave', cancelPress);
+    addBtn.addEventListener('pointercancel', cancelPress);
+    addBtn.addEventListener('contextmenu', (e) => e.preventDefault());
+
+    addBtn.addEventListener('click', (e) => {
+        if (longPressTriggered) {
+            e.preventDefault();
+            e.stopPropagation();
+            longPressTriggered = false;
         }
     });
 
-    on('glbInput', 'change', (e) => {
-        if (e.target.files?.[0]) {
-            handleGlbSelection(e.target.files[0]);
-            e.target.value = '';
+    document.getElementById('btnCloseAiLauncher')?.addEventListener('click', () => {
+        document.getElementById('aiLauncherModal')?.classList.add('hidden');
+    });
+}
+
+/* =========================================================
+   INICIALIZACIÓN Y EVENTOS
+   ========================================================= */
+
+function bindEvents() {
+    document.getElementById('btnWakeCamera')?.addEventListener('click', () => {
+        startCameraStream();
+    });
+
+    document.getElementById('btnDismissArCompat')?.addEventListener('click', () => {
+        dismissArCompatNotice();
+    });
+
+    document.getElementById('glbInput').addEventListener('change', (e) => {
+        const file = e.target.files?.[0];
+        if (file) handleGlbSelection(file);
+        e.target.value = '';
+    });
+
+    document.getElementById('btnConfirmPlace').addEventListener('click', () => {
+        lockSupportAndEnterWalkMode();
+    });
+
+    document.getElementById('btnCancelAdjust').addEventListener('click', () => {
+        if (state.activeAnchor) {
+            lockSupportAndEnterWalkMode();
+        } else {
+            closeAnchorAndReset();
         }
     });
 
-    on('btnCancelAdjust', 'click', () => {
-        if (state.mode === 'placing_new') {
-            state.pendingFile = null;
-            state.localDraftAnchor = null;
-            state.isCreatorPreview = false;
-            if (state.pendingBlobUrl) {
-                URL.revokeObjectURL(state.pendingBlobUrl);
-                state.pendingBlobUrl = null;
+    document.getElementById('btnVisitorAdjust').addEventListener('click', () => {
+        if (isDesktopStudioDevice()) {
+            mapPlan?.open();
+        } else {
+            enterGroundAdjustMode();
+        }
+    });
+
+    document.getElementById('btnCardAnchor').addEventListener('click', () => {
+        lockSupportAndEnterWalkMode();
+    });
+
+    document.getElementById('btnShareAnchor').addEventListener('click', async () => {
+        if (state.activeAnchor && state.activeAnchor.id) {
+            const shareUrl = `${window.location.origin}${window.location.pathname}?id=${state.activeAnchor.id}`;
+            await copyTextSilent(shareUrl);
+            if (navigator.share) {
+                try {
+                    await navigator.share({
+                        title: state.activeAnchor.titulo || 'Locusphere.org',
+                        url: shareUrl
+                    });
+                    return;
+                } catch (_) {}
             }
-            clearPivotModels();
+            showStatus(t('status_copied'), 2200);
+        } else {
+            mapPlan?.syncBadges();
+            document.getElementById('classifyModal').classList.remove('hidden');
         }
-        exitAdjustmentMode();
     });
 
-    on('btnConfirmPlace', 'click', async () => {
-        if (state.xrSupported && !state.xrActive && !state.userDisabledXr) {
-            await enterWebXRSession(true);
+    document.getElementById('btnTriggerRate').addEventListener('click', () => {
+        if (!state.activeAnchor || !state.activeAnchor.id) return;
+        state.ratingDrawerOpen = !state.ratingDrawerOpen;
+        document.getElementById('ratingPickerDrawer').classList.toggle('hidden', !state.ratingDrawerOpen);
+        if (state.ratingDrawerOpen && state.reportDrawerOpen) {
+            state.reportDrawerOpen = false;
+            document.getElementById('reportPickerDrawer')?.classList.add('hidden');
+            renderAnchorReportUI(state.activeAnchor);
         }
-        await requestIOSGyroPermissionIfNeeded();
-        lockSupportAndEnterWalkMode(true);
     });
 
-    on('btnCardAnchor', 'click', async () => {
-        if (state.xrSupported && !state.xrActive && !state.userDisabledXr) {
-            await enterWebXRSession(true);
-        }
-        await requestIOSGyroPermissionIfNeeded();
-        lockSupportAndEnterWalkMode(true);
-    });
-
-    document.querySelectorAll('.cat-option').forEach((opt) => {
-        opt.addEventListener('click', () => {
-            document.querySelectorAll('.cat-option').forEach((o) => o.classList.remove('selected'));
-            opt.classList.add('selected');
-            state.selectedCategory = opt.dataset.cat;
-            document.getElementById('commercialDurationBox')
-                ?.classList.toggle('hidden', state.selectedCategory !== 'comercial');
-
-            // Si elige Memoria, restituimos escala 1:1 para preservar rigor patrimonial
-            if (state.selectedCategory === 'memoria' && state.pose.scale !== 1.0) {
-                state.pose.scale = 1.0;
-                state.scaleModifiedByUser = false;
-                syncPivotFromTopographicPose();
-                updateScaleBadgeUI();
+    document.querySelectorAll('#ratingPickerStars .picker-star-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+            const stars = Number(btn.dataset.star);
+            if (stars >= 1 && stars <= 5) {
+                submitStarVote(stars);
             }
+        });
+    });
 
-            if (state.localDraftAnchor) {
-                state.localDraftAnchor.categoria = state.selectedCategory;
-                populateAnchorCardUI(state.localDraftAnchor, true);
-            }
+    document.getElementById('btnReportAnchor')?.addEventListener('click', () => {
+        if (!state.activeAnchor || !state.activeAnchor.id) return;
+        state.reportDrawerOpen = !state.reportDrawerOpen;
+        document.getElementById('reportPickerDrawer')?.classList.toggle('hidden', !state.reportDrawerOpen);
+        if (state.reportDrawerOpen && state.ratingDrawerOpen) {
+            state.ratingDrawerOpen = false;
+            document.getElementById('ratingPickerDrawer')?.classList.add('hidden');
+        }
+        renderAnchorReportUI(state.activeAnchor);
+    });
 
-            updateDimensionCategory(state.selectedCategory);
+    document.getElementById('btnCloseReportDrawer')?.addEventListener('click', () => {
+        state.reportDrawerOpen = false;
+        document.getElementById('reportPickerDrawer')?.classList.add('hidden');
+        renderAnchorReportUI(state.activeAnchor);
+    });
 
+    document.querySelectorAll('#reportReasonsList .report-reason-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+            const reason = btn.dataset.reason;
+            if (reason) toggleReportReason(reason);
+        });
+    });
+
+    document.getElementById('btnToggleSolidity').addEventListener('click', () => {
+        if (!currentModelWrapper) return;
+        state.isSolid = !state.isSolid;
+        const cat = state.activeAnchor?.categoria || state.selectedCategory;
+        applyMaterialSoul(currentModelWrapper, cat, state.isSolid);
+        const btn = document.getElementById('btnToggleSolidity');
+        btn.textContent = state.isSolid ? t('depth_solid') : t('depth_toggle');
+        btn.classList.toggle('chip-btn-active', state.isSolid);
+    });
+
+    document.getElementById('btnCloseAnchor').addEventListener('click', () => {
+        closeAnchorAndReset();
+        if (isDesktopStudioDevice()) {
+            mapPlan?.open({ pcStudioStartup: true });
+        }
+    });
+
+    document.getElementById('btnInfo').addEventListener('click', () => {
+        document.getElementById('infoModal').classList.remove('hidden');
+    });
+
+    document.getElementById('btnExplore')?.addEventListener('click', () => {
+        document.getElementById('infoModal').classList.add('hidden');
+        document.getElementById('radarModal').classList.remove('hidden');
+        loadNearbyAnchors();
+    });
+
+    document.getElementById('btnCopyEmail')?.addEventListener('click', async () => {
+        await copyTextSilent('locusphere@proton.me');
+        showStatus(t('email_copied'), 2200);
+    });
+
+    document.getElementById('btnRetryGps')?.addEventListener('click', () => {
+        updateRadarStatusText();
+        loadNearbyAnchors();
+    });
+
+    document.querySelectorAll('#categorySelector .cat-option').forEach((btn) => {
+        btn.addEventListener('click', () => {
+            document.querySelectorAll('#categorySelector .cat-option').forEach((b) => b.classList.remove('selected'));
+            btn.classList.add('selected');
+            state.selectedCategory = btn.dataset.cat;
+            document.getElementById('commercialDurationBox').classList.toggle('hidden', state.selectedCategory !== 'comercial');
             if (currentModelWrapper) {
-                applyTranslucentSoulStyle(currentModelWrapper, state.selectedCategory, 1.0, false);
+                applyMaterialSoul(currentModelWrapper, state.selectedCategory, state.isSolid);
+                pulseGroundAnchorCircle(state.selectedCategory);
+                mapPlan?.rebuildPlanMesh();
             }
         });
     });
@@ -3278,314 +2113,81 @@ function bindUIEvents() {
         btn.addEventListener('click', () => {
             document.querySelectorAll('.dur-btn').forEach((b) => b.classList.remove('selected'));
             btn.classList.add('selected');
-            state.commercialDays = Number(btn.dataset.days);
+            state.commercialDays = Number(btn.dataset.days) || 30;
         });
     });
 
-    on('btnPublishAnchor', 'click', publishAnchorToCloud);
-    on('btnCloseClassify', 'click', () => {
-        document.getElementById('classifyModal')?.classList.add('hidden');
+    document.getElementById('btnPublishAnchor').addEventListener('click', publishAnchorToCloud);
+
+    document.getElementById('btnCloseClassify').addEventListener('click', () => {
+        document.getElementById('classifyModal').classList.add('hidden');
+    });
+    document.getElementById('btnCloseRadar').addEventListener('click', () => {
+        document.getElementById('radarModal').classList.add('hidden');
+    });
+    document.getElementById('btnCloseInfo').addEventListener('click', () => {
+        document.getElementById('infoModal').classList.add('hidden');
     });
 
-    on('btnCloseAnchor', 'click', () => {
-        state.activeAnchor = null;
-        state.localDraftAnchor = null;
-        state.pendingFile = null;
-        state.isCreatorPreview = false;
-        state.needsRelocalization = false;
-        state.snapToNextDetectedFloor = false;
-        state.scaleModifiedByUser = false;
-        state.convertedFromMemoriaToMaquette = false;
-        closeRatingPickerDrawer();
-        closeReportPickerDrawer();
-        if (state.pendingBlobUrl) {
-            URL.revokeObjectURL(state.pendingBlobUrl);
-            state.pendingBlobUrl = null;
-        }
-        state.mode = 'idle';
-        state.supportLocked = false;
-        state.floorAimLocked = false;
-        state.worldOriginGps = null;
-        state.userLocalOffset = { east: 0, north: 0, up: 0 };
-        state.manualWalkOffset = { east: 0, north: 0, up: 0 };
-        syncHeaderLayoutState();
-        document.getElementById('anchorCard')?.classList.add('hidden');
-        document.getElementById('supportReticleBadge')?.classList.add('hidden');
-        clearPivotModels();
-    });
-
-    on('btnVisitorAdjust', 'click', async () => {
-        if (state.xrSupported && !state.xrActive && !state.userDisabledXr) {
-            await enterWebXRSession(true);
-        }
-        await requestIOSGyroPermissionIfNeeded();
-        enterAdjustmentMode('placing_support');
-        showStatus(I18N[state.lang].status_place_support);
-    });
-
-    on('btnToggleSolidity', 'click', () => {
-        state.solidDepthMode = !state.solidDepthMode;
-        const btn = document.getElementById('btnToggleSolidity');
-        btn?.classList.toggle('chip-btn-active', state.solidDepthMode);
-
-        const targetAnchor = state.activeAnchor || state.localDraftAnchor;
-        const preserveExt = isExternalByosAnchor(state.activeAnchor);
-
-        if (currentModelWrapper && targetAnchor) {
-            applyTranslucentSoulStyle(
-                currentModelWrapper,
-                targetAnchor.categoria || 'vision',
-                state.activeAnchor || 1.0,
-                preserveExt
-            );
-        }
-
-        if (preserveExt) {
-            showStatus(state.solidDepthMode ? I18N[state.lang].status_solid_off : I18N[state.lang].status_real_textures);
-        } else {
-            showStatus(state.solidDepthMode ? I18N[state.lang].status_solid_on : I18N[state.lang].status_solid_off);
-        }
-    });
-
-    on('btnReportAnchor', 'click', toggleReportPickerDrawer);
-    on('btnCloseReportDrawer', 'click', closeReportPickerDrawer);
-
-    document.querySelectorAll('#reportReasonsList .report-reason-btn').forEach((btn) => {
-        btn.addEventListener('click', async () => {
-            const reason = btn.dataset.reason || 'historical_accuracy';
-            await handleAnchorReportSelection(reason);
-        });
-    });
-
-    on('btnShareAnchor', 'click', async () => {
-        if (state.activeAnchor) {
-            await shareScaledOrOriginalAnchor(state.activeAnchor);
-        } else if (state.pendingFile) {
-            document.getElementById('classifyModal')?.classList.remove('hidden');
-        }
-    });
-
-    on('btnTriggerRate', 'click', () => {
-        if (!state.activeAnchor || state.isCreatorPreview) return;
-        closeReportPickerDrawer();
-        const drawer = document.getElementById('ratingPickerDrawer');
-        drawer?.classList.toggle('hidden');
-    });
-
-    document.querySelectorAll('#ratingPickerStars .picker-star-btn').forEach((btn) => {
-        btn.addEventListener('click', async () => {
-            const score = Number(btn.dataset.star);
-            await submitAnchorRating(score);
-        });
-    });
-
-    on('btnExplore', 'click', openNearbyRadar);
-    on('btnRetryGps', 'click', () => {
-        startGpsWatch();
-        openNearbyRadar();
-    });
-    on('btnCloseRadar', 'click', () => {
-        document.getElementById('radarModal')?.classList.add('hidden');
-    });
-
-    on('btnInfo', 'click', async () => {
-        await requestIOSGyroPermissionIfNeeded();
-        document.getElementById('infoModal')?.classList.remove('hidden');
-    });
-    on('btnCloseInfo', 'click', () => {
-        document.getElementById('infoModal')?.classList.add('hidden');
-    });
-
-    on('btnCopyEmail', 'click', () => {
-        if (navigator.clipboard?.writeText) {
-            navigator.clipboard.writeText(CONTACT_EMAIL).then(() => {
-                showStatus(I18N[state.lang].status_email_copied);
-            }).catch(() => {});
-        }
-    });
-
-    ['classifyModal', 'radarModal', 'infoModal'].forEach((modalId) => {
-        const backdrop = document.getElementById(modalId);
-        if (backdrop) {
-            backdrop.addEventListener('click', (e) => {
-                if (e.target === backdrop) backdrop.classList.add('hidden');
-            });
-        }
-    });
-
-    window.addEventListener('keydown', (e) => {
-        if (e.key === 'Escape') {
-            ['classifyModal', 'radarModal', 'infoModal'].forEach((id) => {
-                document.getElementById(id)?.classList.add('hidden');
-            });
-            closeRatingPickerDrawer();
-            closeReportPickerDrawer();
-        }
-    });
-
-    on('langEs', 'click', () => applyLanguage('es', true));
-    on('langEn', 'click', () => applyLanguage('en', true));
+    document.getElementById('langEs').addEventListener('click', () => setLanguage('es'));
+    document.getElementById('langEn').addEventListener('click', () => setLanguage('en'));
 }
 
-async function waitBrieflyForGps(timeoutMs = 1800) {
-    if (state.gps.ready) return;
-    const start = Date.now();
-    while (!state.gps.ready && Date.now() - start < timeoutMs) {
-        await new Promise((r) => setTimeout(r, 150));
+window.LocusphereEngine = {
+    version: '1.3.0-plan-studio',
+    setOpticalSeeThrough(enabled) {
+        document.body.classList.toggle('optical-see-through', Boolean(enabled));
+    },
+    startWebXR: startWebXRSessionIfSupported,
+    getAnchorPose() {
+        return {
+            lat: state.plannedGeo?.lat ?? state.anchorPose.lat,
+            lng: state.plannedGeo?.lng ?? state.anchorPose.lng,
+            alt: state.anchorPose.alt,
+            azimut: state.plannedGeo?.azimut ?? state.anchorPose.azimut,
+            scale: state.scaleMultiplier,
+            isWorldLocked: state.anchorPose.isWorldLocked
+        };
     }
-}
+};
 
-async function checkDirectLinkParam() {
-    const params = new URLSearchParams(window.location.search);
-    const id = params.get('id');
-    if (!id || !supabaseClient) return;
+document.addEventListener('DOMContentLoaded', async () => {
+    state.deviceId = getOrCreateDeviceId();
+    loadUserVotes();
+    loadUserReports();
+    syncOrientationLayout();
+    initThreeScene();
+    initTactileControls();
+    initGpsAndCompass();
 
-    const { data, error } = await supabaseClient
-        .from('locus_anchors')
-        .select('*')
-        .eq('id', id)
-        .single();
-
-    if (error || !data) return;
-
-    await waitBrieflyForGps(1800);
-    const dist = (state.gps.ready && typeof data.lat === 'number' && typeof data.lng === 'number')
-        ? haversineMeters(state.gps.lat, state.gps.lng, data.lat, data.lng)
-        : null;
-
-    await openAnchorInScene(data, dist, {
-        requireSupportPlacement: true,
-        showCardImmediately: false,
-        isCreatorPreview: false
+    mapPlan = initMapPlanModule({
+        THREE,
+        state,
+        SOUL_PALETTE,
+        getCurrentModelWrapper: () => currentModelWrapper,
+        getAnchorPivot: () => anchorPivot,
+        getCamera: () => camera,
+        getRenderer: () => renderer,
+        syncPivotFromTopographicPose,
+        handleGlbSelection,
+        lockSupportAndEnterWalkMode,
+        showStatus,
+        updateScaleBadgeUI
     });
-}
 
-window.addEventListener('DOMContentLoaded', async () => {
-    applyLanguage(state.lang, false);
-    initThree();
-    initTactileGestures();
-    bindUIEvents();
-    await initCameraAndSensors();
-    await checkDirectLinkParam();
+    bindEvents();
+    setupAddButtonLongPress();
+
+    const browserLang = (navigator.language || 'es').toLowerCase().startsWith('en') ? 'en' : 'es';
+    setLanguage(browserLang);
+
+    if (!isDesktopStudioDevice()) {
+        startCameraStream();
+        checkAndShowArCompatNotice();
+    }
+
+    const openedDirect = await checkDirectUrlAnchor();
+    if (!openedDirect && isDesktopStudioDevice()) {
+        mapPlan.open({ pcStudioStartup: true });
+    }
 });
-
-/* ==========================================
-   LANZADOR DE IAs POR PULSACIÓN LARGA EN (+)
-   ========================================== */
-const AI_PROVIDERS = [
-  {
-    id: 'gemini',
-    name: 'Gemini',
-    url: 'https://gemini.google.com/app',
-    badge: 'Próximamente',
-    active: false,
-    icon: `<svg width="20" height="20" viewBox="0 0 24 24" fill="none"><path d="M12 2C12 7.52 16.48 12 22 12C16.48 12 12 16.48 12 22C12 16.48 7.52 12 2 12C7.52 12 12 7.52 12 2Z" fill="#60A5FA"/></svg>`
-  },
-  {
-    id: 'chatgpt',
-    name: 'ChatGPT',
-    url: 'https://chatgpt.com/',
-    badge: 'Próximamente',
-    active: false,
-    icon: `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#34D399" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M8.5 10.5L12 7l3.5 3.5M8.5 13.5L12 17l3.5-3.5"/></svg>`
-  },
-  {
-    id: 'claude',
-    name: 'Claude',
-    url: 'https://claude.ai/new',
-    badge: 'MCP Listo',
-    active: true,
-    icon: `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#FBBF24" stroke-width="2"><path d="M12 3v18M4.5 7.5l15 9M19.5 7.5l-15 9"/></svg>`
-  }
-];
-
-function shuffleAiProviders(items) {
-  const copy = [...items];
-  for (let i = copy.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [copy[i], copy[j]] = [copy[j], copy[i]];
-  }
-  return copy;
-}
-
-function openAiLauncherModal() {
-  const modal = document.getElementById('aiLauncherModal');
-  const listEl = document.getElementById('aiLauncherList');
-  const gpsBadge = document.getElementById('aiLauncherGpsBadge');
-  if (!modal || !listEl) return;
-
-  if (navigator.vibrate) navigator.vibrate(25);
-
-  if (state?.gps?.ready && (state.gps.lat !== 0 || state.gps.lng !== 0)) {
-    const coords = `${state.gps.lat.toFixed(5)}, ${state.gps.lng.toFixed(5)}`;
-    navigator.clipboard?.writeText(coords).catch(() => {});
-    if (gpsBadge) gpsBadge.textContent = `GPS listo · ${coords}`;
-  } else if (gpsBadge) {
-    gpsBadge.textContent = 'Sin GPS · Objeto portátil';
-  }
-
-  listEl.innerHTML = '';
-  shuffleAiProviders(AI_PROVIDERS).forEach((ai) => {
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'ai-provider-btn';
-    btn.innerHTML = `
-      <span class="ai-provider-left">${ai.icon}<span class="notranslate" translate="no">${ai.name}</span></span>
-      <span class="ai-provider-badge ${ai.active ? 'is-active' : ''}">${ai.badge}</span>
-    `;
-    btn.addEventListener('click', () => {
-      window.open(ai.url, '_blank', 'noopener,noreferrer');
-      modal.classList.add('hidden');
-    });
-    listEl.appendChild(btn);
-  });
-
-  modal.classList.remove('hidden');
-}
-
-(function setupAddVolumeLongPress() {
-  const btnAdd = document.getElementById('btnAddVolume');
-  const glbInput = document.getElementById('glbInput');
-  const modal = document.getElementById('aiLauncherModal');
-  const btnClose = document.getElementById('btnCloseAiLauncher');
-  if (!btnAdd || !modal) return;
-
-  let timer = null;
-  let didLongPress = false;
-
-  const start = () => {
-    didLongPress = false;
-    timer = setTimeout(() => {
-      didLongPress = true;
-      openAiLauncherModal();
-    }, 450);
-  };
-
-  const cancel = () => clearTimeout(timer);
-
-  btnAdd.addEventListener('pointerdown', start);
-  btnAdd.addEventListener('pointerup', cancel);
-  btnAdd.addEventListener('pointerleave', cancel);
-  btnAdd.addEventListener('pointercancel', cancel);
-  btnAdd.addEventListener('contextmenu', (e) => e.preventDefault());
-
-  btnAdd.addEventListener('click', (e) => {
-    if (didLongPress) {
-      e.preventDefault();
-      e.stopImmediatePropagation();
-      didLongPress = false;
-    }
-  }, true);
-
-  glbInput?.addEventListener('click', (e) => {
-    if (didLongPress) {
-      e.preventDefault();
-      didLongPress = false;
-    }
-  }, true);
-
-  btnClose?.addEventListener('click', () => modal.classList.add('hidden'));
-  modal.addEventListener('click', (e) => {
-    if (e.target === modal) modal.classList.add('hidden');
-  });
-})();

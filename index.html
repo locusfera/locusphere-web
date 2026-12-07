@@ -11,7 +11,11 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Lora:ital,wght@0,400;0,500;1,400&family=Playfair+Display:wght@400;500;600;700&display=swap" rel="stylesheet">
 
-    <link rel="stylesheet" href="styles.css?v=43">
+    <!-- MapLibre GL (Mapa global libre, 0 € y sin clave API) -->
+    <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
+    <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+
+    <link rel="stylesheet" href="styles.css?v=44">
 
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 
@@ -25,10 +29,75 @@
     </script>
 </head>
 <body>
-    <!-- Capa de cámara siempre activa (y respaldo en navegadores sin WebXR) -->
+    <!-- Capa de cámara siempre activa en móvil (desactivada en PC) -->
     <video id="bg-camera" autoplay playsinline webkit-playsinline muted></video>
     <div id="cameraFallback" class="camera-fallback hidden" aria-hidden="true"></div>
     <div id="canvas-container"></div>
+
+    <!-- =========================================================
+         ESTUDIO DE IMPLANTACIÓN EN PLANTA (MAPA GPS + MODO PC)
+         ========================================================= -->
+    <section id="mapPlanOverlay" class="map-plan-overlay hidden" aria-label="Implantación en planta">
+        <!-- Mapa base global (Satélite Esri / Plano OpenStreetMap) -->
+        <div id="mapLibreCanvas" class="maplibre-canvas"></div>
+
+        <!-- Lienzo ortográfico Three.js 1:1 en tiempo real (Planta + 2 círculos + cruceta) -->
+        <canvas id="planOrthoCanvas" class="plan-ortho-canvas" aria-hidden="true"></canvas>
+
+        <!-- Barra superior del mapa: Buscador PC + Capas Satélite/Plano + Vista 3D -->
+        <div class="map-plan-topbar">
+            <form id="pcMapSearchForm" class="pc-map-search pc-only" autocomplete="off">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                    <circle cx="11" cy="11" r="7" stroke="currentColor" stroke-width="1.8"/>
+                    <path d="M16.5 16.5L21 21" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+                </svg>
+                <input type="text" id="pcMapSearchInput" placeholder="Buscar lugar, calle o coordenadas..." aria-label="Buscar ubicación">
+                <button type="submit" id="pcMapSearchBtn" class="map-chip-btn">Ir</button>
+            </form>
+
+            <div class="map-layer-controls">
+                <button type="button" id="btnMapLayerSat" class="map-chip-btn active">Satélite</button>
+                <button type="button" id="btnMapLayerOsm" class="map-chip-btn">Plano</button>
+                <button type="button" id="btnMapRecenterGps" class="map-chip-btn" title="Centrar en mi GPS" aria-label="Centrar en mi GPS">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                        <circle cx="12" cy="12" r="3" stroke="currentColor" stroke-width="1.8"/>
+                        <path d="M12 2v3M12 19v3M2 12h3M19 12h3" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+                    </svg>
+                </button>
+                <button type="button" id="btnPcToggle3D" class="map-chip-btn pc-only hidden">Vista 3D</button>
+            </div>
+        </div>
+
+        <!-- Píldora flotante con coordenadas GPS, azimut y escala en vivo -->
+        <div id="mapCoordsReadout" class="map-coords-readout" aria-live="polite">
+            <span id="mapCoordsText">37.17730, -3.59860</span>
+            <span class="map-readout-sep">·</span>
+            <span id="mapAzimutText">0°</span>
+            <span class="map-readout-sep">·</span>
+            <span id="mapScaleRatioText">1:1</span>
+        </div>
+
+        <!-- Guía vacía en PC cuando aún no se ha cargado ningún .glb -->
+        <div id="pcEmptyDropHint" class="pc-empty-drop-hint pc-only">
+            <p class="pc-drop-title">Estudio de Implantación Espacial</p>
+            <p class="pc-drop-sub">Arrastra un archivo <strong>.glb</strong> aquí o pulsa <strong>+</strong> para encajar su planta 1:1 sobre el mapa</p>
+        </div>
+
+        <!-- Panel inferior de precisión: giro de azimut y confirmación -->
+        <div id="mapPlanBottomPanel" class="map-plan-bottom-panel">
+            <div class="map-azimuth-row">
+                <button type="button" id="btnAzimuthMinus" class="azimuth-step-btn" aria-label="Girar -1 grado">−1°</button>
+                <input type="range" id="mapAzimuthSlider" min="0" max="359" step="1" value="0" aria-label="Orientación Norte (Azimut)">
+                <button type="button" id="btnAzimuthPlus" class="azimuth-step-btn" aria-label="Girar +1 grado">+1°</button>
+            </div>
+            <p class="map-plan-hint" id="mapPlanHintText">Arrastra el mapa bajo la planta · 2 dedos o deslizador: girar</p>
+            <div class="map-plan-actions">
+                <button type="button" id="btnMapSetNomadic" class="hud-secondary-btn">Nómada</button>
+                <button type="button" id="btnMapCloseCancel" class="hud-secondary-btn">Volver</button>
+                <button type="button" id="btnMapConfirmLocation" class="hud-primary-btn">Fijar ubicación</button>
+            </div>
+        </div>
+    </section>
 
     <!-- Raíz única para WebXR dom-overlay (incluye HUD + cotas + modales) -->
     <div id="xr-overlay-root">
@@ -74,7 +143,6 @@
                                 M 74 58 A 1.3 1.3 0 0 1 75.3 59.3 V 242.7 A 1.3 1.3 0 0 1 72.7 242.7 V 59.3 A 1.3 1.3 0 0 1 74 58 Z
                                 M 82.5 58 A 1.3 1.3 0 0 1 83.8 59.3 V 242.7 A 1.3 1.3 0 0 1 81.2 242.7 V 59.3 A 1.3 1.3 0 0 1 82.5 58 Z
                             "/>
-                        </svg>
                         </svg><span class="wm-body">OCUSPHERE</span><span class="wm-tld">.org</span>
                     </h1>
                     <span class="masthead-rule" aria-hidden="true"></span>
@@ -105,11 +173,11 @@
             <div class="bottom-stage">
                 <aside id="anchorCard" class="anchor-card hidden" data-category="memoria">
                     <div class="anchor-card-body">
-                        <!-- Fila superior única: Categoría y escala a la izquierda · Volumen, Reportar y Cerrar a la derecha -->
                         <div class="anchor-card-top">
                             <div class="anchor-badge-group">
                                 <span id="anchorCategoryBadge" class="category-pill">Memoria</span>
                                 <span id="anchorScaleBadge" class="countdown-tag hidden">1:1</span>
+                                <span id="anchorGeoBadge" class="countdown-tag">Nómada</span>
                                 <span id="anchorCountdown" class="countdown-tag hidden"></span>
                             </div>
                             <div class="anchor-top-controls">
@@ -204,11 +272,19 @@
                     <input type="file" id="glbInput" accept=".glb,model/gltf-binary" hidden>
                 </div>
 
-                <!-- Barra gestual durante el ajuste en el suelo -->
+                <!-- Barra gestual durante el ajuste en el suelo (con botón Mapa GPS) -->
                 <section id="tactileHud" class="tactile-hud hidden">
                     <p id="hudHintText" class="hud-hint" data-i18n="hud_hint">Mueve el móvil o 1 dedo en suelo · 2 dedos: escala y giro</p>
-                    <div class="hud-confirm-row two-cols" id="hudConfirmRow">
+                    <div class="hud-confirm-row three-cols" id="hudConfirmRow">
                         <button id="btnCancelAdjust" class="hud-secondary-btn" type="button" data-i18n="cancel">Cancelar</button>
+                        <button id="btnOpenMapPlan" class="hud-map-btn" type="button" aria-label="Implantar en Mapa GPS">
+                            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                                <path d="M12 21s-6-5.33-6-10a6 6 0 1 1 12 0c0 4.67-6 10-6 10Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
+                                <circle cx="12" cy="11" r="2.2" stroke="currentColor" stroke-width="1.8"/>
+                            </svg>
+                            <span>Mapa GPS</span>
+                            <span id="mapBtnStatusDot" class="map-btn-dot hidden"></span>
+                        </button>
                         <button id="btnConfirmPlace" class="hud-primary-btn" type="button" data-i18n="anchor_btn">Anclar</button>
                     </div>
                 </section>
@@ -229,9 +305,7 @@
                     <button id="btnCloseAiLauncher" class="icon-close-sm" type="button" aria-label="Cerrar">×</button>
                 </div>
 
-                <div id="aiLauncherList" class="ai-provider-list">
-                    <!-- Se genera desde app.js -->
-                </div>
+                <div id="aiLauncherList" class="ai-provider-list"></div>
             </div>
         </div>
 
@@ -242,12 +316,18 @@
                     <button id="btnCloseClassify" class="icon-close-sm" type="button">×</button>
                 </div>
 
+                <!-- Estado geográfico actual antes de publicar -->
+                <div id="publishGeoSummary" class="publish-geo-summary">
+                    <span id="publishGeoLabel">Objeto Nómada · Sin coordenadas fijas</span>
+                    <button type="button" id="btnClassifyOpenMap" class="chip-btn chip-btn-compact">Mapa GPS</button>
+                </div>
+
                 <div class="category-selector" id="categorySelector">
                     <button type="button" class="cat-option" data-cat="memoria">
                         <span class="cat-dot dot-memoria"></span>
                         <div>
                             <strong data-i18n="cat_memoria">Memoria</strong>
-                            <small data-i18n="cat_memoria_desc">Patrimonio histórico</small>
+                            <small data-i18n="cat_memoria_desc">Patrimonio histórico (requiere Mapa GPS)</small>
                         </div>
                     </button>
 
@@ -350,6 +430,6 @@
         </div>
     </div>
 
-    <script type="module" src="app.js?v=43"></script>
+    <script type="module" src="app.js?v=44"></script>
 </body>
 </html>
