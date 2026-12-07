@@ -217,6 +217,8 @@ const state = {
     xrViewerSpace: null,
     xrHitTestSource: null,
     xrHasHitPose: false,
+    xrNomadAnchor: null,
+    xrPendingNomadAnchor: false,
     anchorPose: {
         lat: 0,
         lng: 0,
@@ -835,7 +837,7 @@ async function startWebXRSessionIfSupported() {
         const overlayRoot = document.getElementById('xr-overlay-root') || document.body;
         const session = await navigator.xr.requestSession('immersive-ar', {
             requiredFeatures: ['local'],
-            optionalFeatures: ['hit-test', 'dom-overlay'],
+            optionalFeatures: ['hit-test', 'dom-overlay', 'anchors'],
             domOverlay: { root: overlayRoot }
         });
 
@@ -862,6 +864,7 @@ async function startWebXRSessionIfSupported() {
         }
 
         session.addEventListener('end', () => {
+            clearNomadXRAnchor();
             state.xrSession = null;
             state.xrRefSpace = null;
             state.xrViewerSpace = null;
@@ -875,6 +878,27 @@ async function startWebXRSessionIfSupported() {
         return true;
     } catch (_) {
         return false;
+    }
+}
+
+function isNomadObject() {
+    const plannedGeo = mapPlan?.getPlannedGeo?.() || null;
+    if (plannedGeo) return false;
+    if (state.activeAnchor) {
+        const lat = Number(state.activeAnchor.lat) || 0;
+        const lng = Number(state.activeAnchor.lng) || 0;
+        if (Math.abs(lat) > 0.00001 || Math.abs(lng) > 0.00001) return false;
+    }
+    return true;
+}
+
+function clearNomadXRAnchor() {
+    state.xrPendingNomadAnchor = false;
+    if (state.xrNomadAnchor) {
+        try {
+            state.xrNomadAnchor.delete?.();
+        } catch (_) {}
+        state.xrNomadAnchor = null;
     }
 }
 
@@ -895,7 +919,41 @@ function syncPivotFromTopographicPose() {
 
 function renderLoop(timestamp, frame) {
     if (frame && state.xrSession && state.xrRefSpace) {
-        if (state.mode === 'adjust' && state.xrHitTestSource && !state.userTouchedFloor) {
+        if (state.xrPendingNomadAnchor && isNomadObject() && anchorPivot) {
+            state.xrPendingNomadAnchor = false;
+            if (typeof frame.createAnchor === 'function') {
+                clearNomadXRAnchor();
+                try {
+                    const p = anchorPivot.position;
+                    const q = anchorPivot.quaternion;
+                    const rigid = new XRRigidTransform(
+                        { x: p.x, y: p.y, z: p.z, w: 1 },
+                        { x: q.x, y: q.y, z: q.z, w: q.w }
+                    );
+                    frame.createAnchor(rigid, state.xrRefSpace)
+                        .then((xrAnchor) => {
+                            if (state.xrSession && isNomadObject() && state.anchorPose.isWorldLocked) {
+                                clearNomadXRAnchor();
+                                state.xrNomadAnchor = xrAnchor;
+                            } else {
+                                xrAnchor?.delete?.();
+                            }
+                        })
+                        .catch(() => {});
+                } catch (_) {}
+            }
+        }
+
+        if (state.xrNomadAnchor && isNomadObject() && anchorPivot) {
+            const anchorPose = frame.getPose(state.xrNomadAnchor.anchorSpace, state.xrRefSpace);
+            if (anchorPose) {
+                const p = anchorPose.transform.position;
+                const q = anchorPose.transform.orientation;
+                state.anchorPose.worldPos.set(p.x, p.y, p.z);
+                anchorPivot.position.set(p.x, p.y, p.z);
+                anchorPivot.quaternion.set(q.x, q.y, q.z, q.w);
+            }
+        } else if (state.mode === 'adjust' && state.xrHitTestSource && !state.userTouchedFloor) {
             const hitResults = frame.getHitTestResults(state.xrHitTestSource);
             if (hitResults && hitResults.length > 0) {
                 const hitPose = hitResults[0].getPose(state.xrRefSpace);
@@ -1057,6 +1115,14 @@ function lockSupportAndEnterWalkMode() {
         state.anchorPose.offsetZ = anchorPivot.position.z;
         state.anchorPose.worldPos.copy(anchorPivot.position);
         state.anchorPose.isWorldLocked = true;
+        if (isNomadObject()) {
+            state.anchorPose.lat = 0;
+            state.anchorPose.lng = 0;
+            state.anchorPose.azimut = 0;
+            state.xrPendingNomadAnchor = Boolean(state.xrSession);
+        } else {
+            clearNomadXRAnchor();
+        }
     }
 
     if (supportReticle) supportReticle.visible = false;
@@ -1113,6 +1179,7 @@ function closeAnchorAndReset() {
     state.userTouchedFloor = false;
     state.ratingDrawerOpen = false;
     state.reportDrawerOpen = false;
+    clearNomadXRAnchor();
     state.anchorPose.isWorldLocked = false;
     state.anchorPose.offsetX = 0;
     state.anchorPose.offsetY = 0;
@@ -1180,6 +1247,7 @@ function initTactileControls() {
             const moveZ = (right.z * dx - forward.z * dy) * speed;
 
             if (state.xrSession && state.anchorPose.isWorldLocked) {
+                if (isNomadObject()) clearNomadXRAnchor();
                 state.anchorPose.worldPos.x += moveX;
                 state.anchorPose.worldPos.z += moveZ;
                 anchorPivot.position.copy(state.anchorPose.worldPos);
@@ -1197,6 +1265,7 @@ function initTactileControls() {
             state.scaleMultiplier = Math.min(8.0, Math.max(0.2, initialScale * ratio));
             const angle = Math.atan2(dy, dx);
             state.anchorPose.rotY = initialRotY + (angle - initialPinchAngle);
+            if (isNomadObject() && state.anchorPose.isWorldLocked) clearNomadXRAnchor();
 
             anchorPivot.rotation.y = state.anchorPose.rotY;
             anchorPivot.scale.setScalar(state.scaleMultiplier);
@@ -1837,6 +1906,8 @@ function handleDeviceOrientation(e) {
             placeModelOnFloorInFrontOfCamera(2.4);
         }
     }
+
+    if (isNomadObject() && state.anchorPose.isWorldLocked) return;
 
     if (typeof e.webkitCompassHeading === 'number') {
         state.headingRad = THREE.MathUtils.degToRad(e.webkitCompassHeading);
