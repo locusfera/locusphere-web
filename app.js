@@ -302,7 +302,7 @@ function saveUserReportReason(anchorId, reason) {
     } catch (_) {}
 }
 
-function showStatus(msg, duration = 2800) {
+function showStatus(msg, duration = 1300) {
     const pill = document.getElementById('statusPill');
     if (!pill) return;
     pill.textContent = msg;
@@ -313,31 +313,6 @@ function showStatus(msg, duration = 2800) {
         pill.style.opacity = '0';
         setTimeout(() => pill.classList.add('hidden'), 360);
     }, duration);
-}
-
-/* =========================================================
-   PANTALLA COMPLETA EN MÓVIL (ESTILO APP NATIVA)
-   ========================================================= */
-
-function requestMobileFullscreen() {
-    if (isDesktopStudioDevice()) return;
-    if (document.fullscreenElement || document.webkitFullscreenElement) return;
-    const rootEl = document.documentElement;
-    try {
-        if (rootEl.requestFullscreen) {
-            rootEl.requestFullscreen({ navigationUI: 'hide' }).catch(() => {});
-        } else if (rootEl.webkitRequestFullscreen) {
-            rootEl.webkitRequestFullscreen();
-        }
-    } catch (_) {}
-}
-
-function installMobileFullscreenTrigger() {
-    if (isDesktopStudioDevice()) return;
-    const onFirstTouch = () => {
-        requestMobileFullscreen();
-    };
-    window.addEventListener('pointerdown', onFirstTouch, { passive: true });
 }
 
 /* =========================================================
@@ -475,7 +450,7 @@ async function startCameraStream() {
             return true;
         } catch (_) {
             wakeBtn?.classList.remove('hidden');
-            showStatus(t('status_camera_tap'), 3400);
+            showStatus(t('status_camera_tap'), 1600);
             return false;
         }
     }
@@ -896,7 +871,7 @@ async function startWebXRSessionIfSupported() {
             startCameraStream();
         });
 
-        showStatus(t('status_xr_active'), 2400);
+        showStatus(t('status_xr_active'), 1600);
         return true;
     } catch (_) {
         return false;
@@ -1068,7 +1043,7 @@ function enterGroundAdjustMode() {
     document.getElementById('anchorCard')?.classList.add('hidden');
 
     mapPlan?.syncBadges();
-    showStatus(t('status_adjust_mode'), 2600);
+    showStatus(t('status_adjust_mode'), 1600);
 }
 
 function lockSupportAndEnterWalkMode() {
@@ -1118,7 +1093,7 @@ function lockSupportAndEnterWalkMode() {
     }
 
     mapPlan?.syncBadges();
-    showStatus(t('status_anchored_ok'), 2200);
+    showStatus(t('status_anchored_ok'), 1600);
 }
 
 function closeAnchorAndReset() {
@@ -1265,7 +1240,6 @@ function handleGlbSelection(file) {
     if (!file) return;
 
     requestIOSGyroPermissionIfNeeded();
-    requestMobileFullscreen();
 
     if (!file.name.toLowerCase().endsWith('.glb')) {
         showStatus(t('status_invalid_glb'));
@@ -1297,10 +1271,10 @@ function handleGlbSelection(file) {
             mountModelInScene(gltf.scene, state.selectedCategory, false);
             if (isDesktopStudioDevice()) {
                 mapPlan?.open();
-                showStatus('Archivo cargado · Encaja la planta sobre el mapa y fija su ubicación', 3200);
+                showStatus('Archivo cargado · Encaja la planta sobre el mapa y fija su ubicación', 1600);
             } else {
                 enterGroundAdjustMode();
-                showStatus(t('status_model_ready'), 3000);
+                showStatus(t('status_model_ready'), 1600);
             }
         }, () => {
             state.pendingFile = null;
@@ -1368,7 +1342,7 @@ async function publishAnchorToCloud() {
     let finalCategory = state.selectedCategory;
     if (finalCategory === 'memoria' && Math.abs(state.scaleMultiplier - 1.0) > 0.04) {
         finalCategory = 'vision';
-        showStatus(t('status_memoria_scaled'), 3200);
+        showStatus(t('status_memoria_scaled'), 1600);
     }
 
     const plannedGeo = mapPlan?.getPlannedGeo() || null;
@@ -1401,14 +1375,14 @@ async function publishAnchorToCloud() {
                 throw new Error('FILE_TOO_HEAVY');
             }
 
-            showStatus(t('status_stripping'), 4500);
+            showStatus(t('status_stripping'), 1600);
             const strippedBlob = await exportStrippedGlbBlob(currentModelWrapper);
 
             if (strippedBlob.size > MAX_HOSTED_STRIPPED_BYTES) {
                 throw new Error('FILE_TOO_HEAVY');
             }
 
-            showStatus(t('status_publishing'), 4500);
+            showStatus(t('status_publishing'), 1600);
             const safeName = `${Date.now()}_${Math.random().toString(36).slice(2, 8)}.glb`;
             const { error: uploadError } = await supabaseClient.storage
                 .from(STORAGE_BUCKET)
@@ -1482,7 +1456,7 @@ async function publishAnchorToCloud() {
         const shareUrl = `${window.location.origin}${window.location.pathname}?id=${inserted.id}`;
         window.history.replaceState({}, '', `?id=${inserted.id}`);
         await copyTextSilent(shareUrl);
-        showStatus(t('status_published'), 3200);
+        showStatus(t('status_published'), 1600);
 
         supabaseClient.rpc('purgar_por_presupuesto').then(() => {}).catch(() => {});
     } catch (err) {
@@ -1573,7 +1547,7 @@ async function submitStarVote(stars) {
     state.ratingDrawerOpen = false;
     document.getElementById('ratingPickerDrawer')?.classList.add('hidden');
     renderAnchorRatingUI(anchor);
-    showStatus(t('status_voted'), 1800);
+    showStatus(t('status_voted'), 1600);
 
     try {
         const { data, error } = await supabaseClient.rpc('votar_ancla', {
@@ -1667,7 +1641,7 @@ async function toggleReportReason(reason) {
 
     saveUserReportReason(anchor.id, nextReason);
     renderAnchorReportUI(anchor);
-    showStatus(isRemoving ? t('status_report_removed') : t('status_report_saved'), 2100);
+    showStatus(isRemoving ? t('status_report_removed') : t('status_report_saved'), 1600);
 
     try {
         const { data, error } = await supabaseClient.rpc('gestionar_reporte_ancla', {
@@ -1815,7 +1789,7 @@ async function openAnchorInScene(anchor) {
     lockSupportAndEnterWalkMode();
 
     if (anchor.modelo_url) {
-        showStatus(t('status_loading_model'), 4500);
+        showStatus(t('status_loading_model'), 1600);
         try {
             const resp = await fetchWithTimeout(anchor.modelo_url);
             if (!resp.ok) throw new Error('HTTP_' + resp.status);
@@ -1825,7 +1799,7 @@ async function openAnchorInScene(anchor) {
             const loader = new GLTFLoader();
             loader.parse(buffer, '', (gltf) => {
                 mountModelInScene(gltf.scene, anchor.categoria || 'vision', false);
-                showStatus(t('status_anchored_ok'), 2000);
+                showStatus(t('status_anchored_ok'), 1600);
             }, () => {
                 showStatus(t('status_load_error'), 3200);
             });
@@ -2093,9 +2067,9 @@ function openAiLauncherModal() {
             if (hasGps && navigator.clipboard) {
                 const coords = `${state.gps.lat.toFixed(6)}, ${state.gps.lng.toFixed(6)}`;
                 navigator.clipboard.writeText(coords).catch(() => {});
-                showStatus(`Coordenadas copiadas (${coords}) · Abre el micro en ${ai.name}`, 3600);
+                showStatus(`Coordenadas copiadas (${coords}) · Abre el micro en ${ai.name}`, 1600);
             } else {
-                showStatus(`Abriendo ${ai.name} · Pulsa el micrófono para dictar`, 2800);
+                showStatus(`Abriendo ${ai.name} · Pulsa el micrófono para dictar`, 1600);
             }
 
             modal.classList.add('hidden');
@@ -2114,7 +2088,6 @@ function setupAddButtonLongPress() {
     let longPressTriggered = false;
 
     const startPress = () => {
-        requestMobileFullscreen();
         longPressTriggered = false;
         clearTimeout(pressTimer);
         pressTimer = setTimeout(() => {
@@ -2209,7 +2182,7 @@ function bindEvents() {
                     return;
                 } catch (_) {}
             }
-            showStatus(t('status_copied'), 2200);
+            showStatus(t('status_copied'), 1600);
         } else {
             mapPlan?.syncBadges();
             document.getElementById('classifyModal').classList.remove('hidden');
@@ -2289,7 +2262,7 @@ function bindEvents() {
 
     document.getElementById('btnCopyEmail')?.addEventListener('click', async () => {
         await copyTextSilent('locusphere@proton.me');
-        showStatus(t('email_copied'), 2200);
+        showStatus(t('email_copied'), 1600);
     });
 
     document.getElementById('btnRetryGps')?.addEventListener('click', () => {
@@ -2389,7 +2362,6 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (isDesktopStudioDevice()) {
         document.body.classList.add('pc-studio-active');
     } else {
-        installMobileFullscreenTrigger();
         startCameraStream();
         checkAndShowArCompatNotice();
     }
