@@ -1703,6 +1703,13 @@ body.immersive-landscape .ar-compat-banner {
     display: none !important;
 }
 
+body.pc-studio-active #bg-camera,
+body.pc-studio-active .camera-fallback,
+body.pc-studio-active #btnWakeCamera,
+body.pc-studio-active #arCompatBanner {
+    display: none !important;
+}
+
 @media (hover: hover) and (pointer: fine) and (min-width: 768px) {
     .pc-only {
         display: flex !important;

@@ -1,12 +1,12 @@
 /**
  * Locusphere.org — Módulo independiente de Implantación en Planta (Mapa GPS 1:1 + Modo Estudio PC)
- * Archivo: map-plan.js (v=44)
+ * Archivo: map-plan.js (v=45)
  */
 
 export function isDesktopStudioDevice() {
     const finePointer = window.matchMedia && window.matchMedia('(hover: hover) and (pointer: fine)').matches;
-    const isTouchOnly = ('ontouchstart' in window) && !finePointer;
-    return finePointer && !isTouchOnly && window.innerWidth >= 768;
+    const coarseOnly = window.matchMedia && window.matchMedia('(pointer: coarse)').matches && !finePointer;
+    return Boolean(finePointer && !coarseOnly && window.innerWidth >= 768);
 }
 
 export function initMapPlanModule(deps) {
@@ -48,14 +48,16 @@ export function initMapPlanModule(deps) {
         pcOrbitLastY: 0,
         pcOrbitYaw: 0.65,
         pcOrbitPitch: 0.52,
-        pcOrbitDist: 6
+        pcOrbitDist: 6,
+        tileLoadingTimer: null,
+        isLoadingTiles: false
     };
 
     function getModelHorizontalSpanMeters() {
         const currentModelWrapper = getCurrentModelWrapper();
-        if (!currentModelWrapper) return 10;
+        if (!currentModelWrapper) return 0;
         const box = new THREE.Box3().setFromObject(currentModelWrapper);
-        if (box.isEmpty()) return 10;
+        if (box.isEmpty()) return 0;
         const size = new THREE.Vector3();
         box.getSize(size);
         // Diámetro envolvente horizontal para que al rotar 360° nunca se salga de 1/3 del lado menor
@@ -63,15 +65,24 @@ export function initMapPlanModule(deps) {
     }
 
     function computeIdealPlanZoom(lat) {
+        const latRad = ((lat || DEFAULT_FALLBACK_LAT) * Math.PI) / 180;
+        const spanMeters = getModelHorizontalSpanMeters();
+
+        // Si aún no hay modelo cargado, abrir a escala de manzana urbana nítida (~260 m de ancho)
+        if (!spanMeters) {
+            const targetWorldWidth = 260;
+            const metersPerPx = targetWorldWidth / Math.max(360, window.innerWidth);
+            const overviewZoom = Math.log2((156543.03392 * Math.cos(latRad)) / metersPerPx);
+            return Math.max(15.5, Math.min(18.0, overviewZoom));
+        }
+
         const minViewportPx = Math.max(280, Math.min(window.innerWidth, window.innerHeight));
         const targetScreenPx = minViewportPx / 3;
-        const spanMeters = getModelHorizontalSpanMeters();
-        // Mínimo 50 m de ventana visible para absorber el error GPS inicial (8-10 m)
-        const effectiveSpanMeters = Math.max(spanMeters, 50 / 3);
+        // Mínimo 45 m de ventana visible para absorber el margen GPS inicial
+        const effectiveSpanMeters = Math.max(spanMeters, 45 / 3);
         const metersPerPx = effectiveSpanMeters / targetScreenPx;
-        const latRad = ((lat || DEFAULT_FALLBACK_LAT) * Math.PI) / 180;
         const zoom = Math.log2((156543.03392 * Math.cos(latRad)) / metersPerPx);
-        return Math.max(3, Math.min(20.5, zoom));
+        return Math.max(3, Math.min(19.5, zoom));
     }
 
     function createMapLibreStyle(layerType) {
@@ -83,10 +94,24 @@ export function initMapPlanModule(deps) {
                         type: 'raster',
                         tiles: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'],
                         tileSize: 256,
+                        minzoom: 0,
+                        maxzoom: 19,
                         attribution: '© OpenStreetMap'
                     }
                 },
-                layers: [{ id: 'osm-layer', type: 'raster', source: 'osm' }]
+                layers: [
+                    {
+                        id: 'osm-bg',
+                        type: 'background',
+                        paint: { 'background-color': '#E8ECEF' }
+                    },
+                    {
+                        id: 'osm-layer',
+                        type: 'raster',
+                        source: 'osm',
+                        paint: { 'raster-fade-duration': 180 }
+                    }
+                ]
             };
         }
         return {
@@ -98,11 +123,41 @@ export function initMapPlanModule(deps) {
                         'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'
                     ],
                     tileSize: 256,
+                    minzoom: 0,
+                    maxzoom: 19,
                     attribution: '© Esri World Imagery'
                 }
             },
-            layers: [{ id: 'esri-sat-layer', type: 'raster', source: 'esri' }]
+            layers: [
+                {
+                    id: 'esri-bg',
+                    type: 'background',
+                    paint: { 'background-color': '#18222C' }
+                },
+                {
+                    id: 'esri-sat-layer',
+                    type: 'raster',
+                    source: 'esri',
+                    paint: { 'raster-fade-duration': 180 }
+                }
+            ]
         };
+    }
+
+    function setMapLoadingIndicator(loading) {
+        if (loading) {
+            if (mapPlanState.isLoadingTiles) return;
+            clearTimeout(mapPlanState.tileLoadingTimer);
+            mapPlanState.tileLoadingTimer = setTimeout(() => {
+                if (mapPlanState.isOpen && mapPlanState.map && !mapPlanState.map.areTilesLoaded()) {
+                    mapPlanState.isLoadingTiles = true;
+                    showStatus('Cargando cartografía...', 4000);
+                }
+            }, 450);
+        } else {
+            clearTimeout(mapPlanState.tileLoadingTimer);
+            mapPlanState.isLoadingTiles = false;
+        }
     }
 
     function ensureOrthoPlanRenderer() {
@@ -333,6 +388,7 @@ export function initMapPlanModule(deps) {
         const currentModelWrapper = getCurrentModelWrapper();
         const anchorPivot = getAnchorPivot();
         const camera = getCamera();
+        const overlay = document.getElementById('mapPlanOverlay');
         const next = typeof forceState === 'boolean' ? forceState : !mapPlanState.pc3dPreview;
 
         if (next && !currentModelWrapper) {
@@ -342,6 +398,7 @@ export function initMapPlanModule(deps) {
 
         mapPlanState.pc3dPreview = next;
         document.body.classList.toggle('pc-3d-preview', next);
+        if (overlay) overlay.classList.toggle('is-pc-3d', next);
 
         const toggleBtn = document.getElementById('btnPcToggle3D');
         if (toggleBtn) {
@@ -434,6 +491,7 @@ export function initMapPlanModule(deps) {
                 style: createMapLibreStyle(mapPlanState.baseLayer),
                 center: [startLng, startLat],
                 zoom: startZoom,
+                maxZoom: 21,
                 pitch: 0,
                 bearing: 0,
                 dragRotate: false,
@@ -444,6 +502,9 @@ export function initMapPlanModule(deps) {
             mapPlanState.map.on('move', syncOrthoPlanScene);
             mapPlanState.map.on('zoom', syncOrthoPlanScene);
             mapPlanState.map.on('resize', syncOrthoPlanScene);
+            mapPlanState.map.on('dataloading', () => setMapLoadingIndicator(true));
+            mapPlanState.map.on('idle', () => setMapLoadingIndicator(false));
+            mapPlanState.map.on('error', () => setMapLoadingIndicator(false));
         } else if (mapPlanState.map) {
             mapPlanState.map.resize();
             mapPlanState.map.jumpTo({
@@ -461,6 +522,7 @@ export function initMapPlanModule(deps) {
     function close() {
         const overlay = document.getElementById('mapPlanOverlay');
         if (!overlay) return;
+        setMapLoadingIndicator(false);
         if (mapPlanState.pc3dPreview) {
             togglePc3DPreview(false);
         }
@@ -542,6 +604,7 @@ export function initMapPlanModule(deps) {
         document.getElementById('btnMapLayerSat')?.addEventListener('click', () => {
             if (!mapPlanState.map || mapPlanState.baseLayer === 'satellite') return;
             mapPlanState.baseLayer = 'satellite';
+            setMapLoadingIndicator(true);
             mapPlanState.map.setStyle(createMapLibreStyle('satellite'));
             document.getElementById('btnMapLayerSat')?.classList.add('active');
             document.getElementById('btnMapLayerOsm')?.classList.remove('active');
@@ -550,6 +613,7 @@ export function initMapPlanModule(deps) {
         document.getElementById('btnMapLayerOsm')?.addEventListener('click', () => {
             if (!mapPlanState.map || mapPlanState.baseLayer === 'osm') return;
             mapPlanState.baseLayer = 'osm';
+            setMapLoadingIndicator(true);
             mapPlanState.map.setStyle(createMapLibreStyle('osm'));
             document.getElementById('btnMapLayerOsm')?.classList.add('active');
             document.getElementById('btnMapLayerSat')?.classList.remove('active');

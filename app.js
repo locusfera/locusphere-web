@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
-import { initMapPlanModule, isDesktopStudioDevice } from './map-plan.js?v=44';
+import { initMapPlanModule, isDesktopStudioDevice } from './map-plan.js?v=45';
 
 /**
- * Locusphere.org — Registro abierto de volúmenes arquitectónicos y patrimonio a escala real (v=44)
+ * Locusphere.org — Registro abierto de volúmenes arquitectónicos y patrimonio a escala real (v=45)
  */
 
 const SUPABASE_URL = 'https://jxcmvmgorxtnuucwhtlk.supabase.co';
@@ -15,6 +15,7 @@ const STORAGE_BUCKET = 'obras-3d';
 const MAX_HOSTED_RAW_BYTES = 8 * 1024 * 1024;
 const MAX_HOSTED_STRIPPED_BYTES = 3 * 1024 * 1024;
 const MODEL_FETCH_TIMEOUT_MS = 18000;
+const CAMERA_EYE_HEIGHT_M = 1.60;
 
 const supabaseClient = (window.supabase && SUPABASE_URL.startsWith('https://'))
     ? window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY)
@@ -74,8 +75,8 @@ const I18N = {
         status_camera_error: 'No se pudo iniciar la cámara en este navegador',
         status_camera_tap: 'Toca «Activar cámara» si no ves imagen detrás',
         status_xr_active: 'Modo espacial 6DoF activo',
-        status_adjust_mode: 'Ajuste en suelo · 1 dedo desliza · 2 dedos escalan/giran',
-        status_anchored_ok: 'Anclado en el suelo · Puedes caminar alrededor',
+        status_adjust_mode: 'Ajuste en suelo · Mueve el móvil o desliza con 1 dedo',
+        status_anchored_ok: 'Anclado en el suelo · Puedes girar y rodearlo',
         status_loading_model: 'Cargando volumen 3D...',
         status_model_ready: 'Sitúa el punto de apoyo en el suelo y pulsa Anclar',
         status_invalid_glb: 'El archivo seleccionado no es un .glb válido',
@@ -98,7 +99,7 @@ const I18N = {
         report_reason_inappropriate: 'Contenido inapropiado u ofensivo',
         report_reason_accuracy: 'Ubicación o rigor histórico incorrecto',
         report_reason_copyright: 'Problemas de derechos o spam comercial',
-        ar_compat_notice: 'Este dispositivo o navegador no dispone de WebXR / ARCore, necesarios para la inmersión espacial 3D completa. Puedes explorar el volumen en pantalla.',
+        ar_compat_notice: 'Este dispositivo o navegador no dispone de WebXR / ARCore completo. Puedes explorar y anclar el volumen con los sensores del móvil.',
         day_singular: 'día',
         days_plural: 'días',
         votes_singular: 'voto',
@@ -151,8 +152,8 @@ const I18N = {
         status_camera_error: 'Could not start camera in this browser',
         status_camera_tap: 'Tap «Enable camera» if background is dark',
         status_xr_active: '6DoF spatial mode active',
-        status_adjust_mode: 'Ground adjust · 1 finger slides · 2 fingers scale/rotate',
-        status_anchored_ok: 'Anchored to ground · Walk around freely',
+        status_adjust_mode: 'Ground adjust · Move phone or slide with 1 finger',
+        status_anchored_ok: 'Anchored to ground · Walk and look around freely',
         status_loading_model: 'Loading 3D volume...',
         status_model_ready: 'Place support point on the ground and tap Anchor',
         status_invalid_glb: 'Selected file is not a valid .glb',
@@ -175,7 +176,7 @@ const I18N = {
         report_reason_inappropriate: 'Inappropriate or offensive content',
         report_reason_accuracy: 'Incorrect location or historical accuracy',
         report_reason_copyright: 'Copyright issues or commercial spam',
-        ar_compat_notice: 'This device or browser lacks WebXR / ARCore required for full 3D spatial immersion. You can explore the volume on screen.',
+        ar_compat_notice: 'This device or browser lacks full WebXR / ARCore. You can explore and anchor the volume using device sensors.',
         day_singular: 'day',
         days_plural: 'days',
         votes_singular: 'vote',
@@ -197,6 +198,8 @@ const state = {
     dimensionFadeAlpha: 0,
     dimensionFadeTimeout: null,
     scaleGestureActive: false,
+    userTouchedFloor: false,
+    isDraggingFinger: false,
     userVotes: {},
     userReports: {},
     ratingDrawerOpen: false,
@@ -204,8 +207,11 @@ const state = {
     deviceId: '',
     gps: { lat: 0, lng: 0, ready: false, error: null },
     headingRad: 0,
+    hasGyroData: false,
+    fullscreenRequested: false,
     cameraStream: null,
     cameraReady: false,
+    xrSupported: false,
     xrSession: null,
     xrRefSpace: null,
     xrViewerSpace: null,
@@ -218,10 +224,10 @@ const state = {
         azimut: 0,
         scale: 1.0,
         offsetX: 0,
-        offsetY: -0.95,
+        offsetY: 0,
         offsetZ: -2.4,
         rotY: 0,
-        worldPos: new THREE.Vector3(0, -0.95, -2.4),
+        worldPos: new THREE.Vector3(0, 0, -2.4),
         isWorldLocked: false
     }
 };
@@ -230,6 +236,19 @@ let scene, camera, renderer, anchorPivot, supportReticle, groundAnchorCircle, cu
 let statusTimeout = null;
 let arCompatTimer = null;
 let mapPlan = null;
+
+// Vectores auxiliares para orientación 3DoF y proyección sobre el suelo (Y = 0)
+const targetCameraQuat = new THREE.Quaternion();
+const _deviceEuler = new THREE.Euler();
+const _screenQuat = new THREE.Quaternion();
+const _worldTransformQuat = new THREE.Quaternion(-Math.sqrt(0.5), 0, 0, Math.sqrt(0.5)); // -PI/2 en X
+const _forwardVec = new THREE.Vector3();
+const _rightVec = new THREE.Vector3();
+const _upAxis = new THREE.Vector3(0, 1, 0);
+const _camWorldPos = new THREE.Vector3();
+const _raycaster = new THREE.Raycaster();
+const _centerNdc = new THREE.Vector2(0, 0);
+const _floorHitTarget = new THREE.Vector3();
 
 function t(key) {
     return (I18N[state.lang] && I18N[state.lang][key]) || I18N.es[key] || key;
@@ -297,28 +316,53 @@ function showStatus(msg, duration = 2800) {
 }
 
 /* =========================================================
+   PANTALLA COMPLETA EN MÓVIL (ESTILO APP NATIVA)
+   ========================================================= */
+
+function requestMobileFullscreen() {
+    if (isDesktopStudioDevice()) return;
+    if (document.fullscreenElement || document.webkitFullscreenElement) return;
+    const rootEl = document.documentElement;
+    try {
+        if (rootEl.requestFullscreen) {
+            rootEl.requestFullscreen({ navigationUI: 'hide' }).catch(() => {});
+        } else if (rootEl.webkitRequestFullscreen) {
+            rootEl.webkitRequestFullscreen();
+        }
+    } catch (_) {}
+}
+
+function installMobileFullscreenTrigger() {
+    if (isDesktopStudioDevice()) return;
+    const onFirstTouch = () => {
+        requestMobileFullscreen();
+    };
+    window.addEventListener('pointerdown', onFirstTouch, { passive: true });
+}
+
+/* =========================================================
    AVISO DE COMPATIBILIDAD WEBXR / ARCORE (NO INTRUSIVO)
    ========================================================= */
 
 async function checkAndShowArCompatNotice() {
     if (isDesktopStudioDevice()) return;
+
+    if (navigator.xr && typeof navigator.xr.isSessionSupported === 'function') {
+        try {
+            state.xrSupported = await navigator.xr.isSessionSupported('immersive-ar');
+        } catch (_) {
+            state.xrSupported = false;
+        }
+    }
+
+    if (state.xrSupported) return;
+
     const banner = document.getElementById('arCompatBanner');
     if (!banner) return;
 
     try {
         if (sessionStorage.getItem('locusphere_ar_notice_dismissed') === '1') return;
     } catch (_) {}
-
-    let isArSupported = false;
-    if (navigator.xr && typeof navigator.xr.isSessionSupported === 'function') {
-        try {
-            isArSupported = await navigator.xr.isSessionSupported('immersive-ar');
-        } catch (_) {
-            isArSupported = false;
-        }
-    }
-
-    if (isArSupported) return;
 
     const textEl = document.getElementById('arCompatText');
     if (textEl) textEl.textContent = t('ar_compat_notice');
@@ -328,7 +372,7 @@ async function checkAndShowArCompatNotice() {
     clearTimeout(arCompatTimer);
     arCompatTimer = setTimeout(() => {
         banner.classList.add('hidden');
-    }, 9500);
+    }, 8500);
 }
 
 function dismissArCompatNotice() {
@@ -360,11 +404,18 @@ function syncOrientationLayout() {
 }
 
 /* =========================================================
-   CÁMARA TRASERA SIEMPRE ACTIVA (EN MÓVIL)
+   CÁMARA TRASERA SIEMPRE ACTIVA (SOLO EN MÓVIL, NUNCA EN PC)
    ========================================================= */
 
 async function startCameraStream() {
-    if (isDesktopStudioDevice()) return false;
+    if (isDesktopStudioDevice()) {
+        const videoEl = document.getElementById('bg-camera');
+        if (videoEl) {
+            videoEl.pause();
+            videoEl.srcObject = null;
+        }
+        return false;
+    }
 
     const videoEl = document.getElementById('bg-camera');
     const fallbackEl = document.getElementById('cameraFallback');
@@ -405,6 +456,11 @@ async function startCameraStream() {
         return false;
     }
 
+    if (isDesktopStudioDevice()) {
+        stream.getTracks().forEach((tr) => tr.stop());
+        return false;
+    }
+
     state.cameraStream = stream;
     if (videoEl) {
         videoEl.srcObject = stream;
@@ -427,7 +483,7 @@ async function startCameraStream() {
 }
 
 /* =========================================================
-   ESCENA THREE.JS + WEBXR 6DOF + PUNTO DE APOYO EN EL SUELO
+   ESCENA THREE.JS + FUSIÓN 3DOF + SUELO EN Y = 0
    ========================================================= */
 
 function initThreeScene() {
@@ -435,7 +491,7 @@ function initThreeScene() {
     scene = new THREE.Scene();
 
     camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.05, 500);
-    camera.position.set(0, 1.6, 0);
+    camera.position.set(0, CAMERA_EYE_HEIGHT_M, 0);
 
     renderer = new THREE.WebGLRenderer({
         antialias: true,
@@ -489,6 +545,73 @@ function initThreeScene() {
     });
 
     renderer.setAnimationLoop(renderLoop);
+}
+
+function getActiveCameraObject() {
+    if (renderer && renderer.xr && renderer.xr.isPresenting) {
+        return renderer.xr.getCamera();
+    }
+    return camera;
+}
+
+function getCameraHorizontalBasis() {
+    const activeCam = getActiveCameraObject();
+    activeCam.getWorldDirection(_forwardVec);
+    _forwardVec.y = 0;
+    if (_forwardVec.lengthSq() < 1e-4) {
+        _forwardVec.set(0, 0, -1);
+    } else {
+        _forwardVec.normalize();
+    }
+    _rightVec.crossVectors(_forwardVec, _upAxis).normalize();
+    return { forward: _forwardVec.clone(), right: _rightVec.clone() };
+}
+
+function placeModelOnFloorInFrontOfCamera(distance = 2.4) {
+    if (!anchorPivot) return;
+    const activeCam = getActiveCameraObject();
+    activeCam.getWorldPosition(_camWorldPos);
+    const { forward } = getCameraHorizontalBasis();
+
+    const floorY = state.xrSession && state.anchorPose.isWorldLocked
+        ? state.anchorPose.worldPos.y
+        : 0;
+
+    const targetX = _camWorldPos.x + forward.x * distance;
+    const targetZ = _camWorldPos.z + forward.z * distance;
+
+    state.anchorPose.offsetX = targetX;
+    state.anchorPose.offsetY = floorY;
+    state.anchorPose.offsetZ = targetZ;
+    state.anchorPose.worldPos.set(targetX, floorY, targetZ);
+
+    anchorPivot.position.set(targetX, floorY, targetZ);
+}
+
+function updateAutoFloorPlacementFromGaze() {
+    if (!anchorPivot || !currentModelWrapper || state.mode !== 'adjust') return;
+    if (state.userTouchedFloor || state.isDraggingFinger || state.xrSession) return;
+
+    const activeCam = getActiveCameraObject();
+    _raycaster.setFromCamera(_centerNdc, activeCam);
+    const dirY = _raycaster.ray.direction.y;
+
+    // Solo proyectamos en el suelo (Y = 0) cuando el usuario apunta hacia abajo
+    if (dirY < -0.06) {
+        const tHit = -_raycaster.ray.origin.y / dirY;
+        const clampedDist = Math.min(12.0, Math.max(1.2, tHit));
+        _floorHitTarget.set(
+            _raycaster.ray.origin.x + _raycaster.ray.direction.x * clampedDist,
+            0,
+            _raycaster.ray.origin.z + _raycaster.ray.direction.z * clampedDist
+        );
+
+        anchorPivot.position.lerp(_floorHitTarget, 0.16);
+        anchorPivot.position.y = 0;
+        state.anchorPose.offsetX = anchorPivot.position.x;
+        state.anchorPose.offsetY = 0;
+        state.anchorPose.offsetZ = anchorPivot.position.z;
+    }
 }
 
 function buildGroundSupportReticle() {
@@ -731,6 +854,7 @@ async function startWebXRSessionIfSupported() {
 
     try {
         const supported = await navigator.xr.isSessionSupported('immersive-ar');
+        state.xrSupported = supported;
         if (!supported) return false;
 
         const overlayRoot = document.getElementById('xr-overlay-root') || document.body;
@@ -796,7 +920,7 @@ function syncPivotFromTopographicPose() {
 
 function renderLoop(timestamp, frame) {
     if (frame && state.xrSession && state.xrRefSpace) {
-        if (state.mode === 'adjust' && state.xrHitTestSource) {
+        if (state.mode === 'adjust' && state.xrHitTestSource && !state.userTouchedFloor) {
             const hitResults = frame.getHitTestResults(state.xrHitTestSource);
             if (hitResults && hitResults.length > 0) {
                 const hitPose = hitResults[0].getPose(state.xrRefSpace);
@@ -809,6 +933,13 @@ function renderLoop(timestamp, frame) {
                 }
             }
         }
+    } else if (!state.xrSession && !isDesktopStudioDevice()) {
+        if (state.hasGyroData) {
+            camera.quaternion.slerp(targetCameraQuat, 0.35);
+        }
+        if (state.mode === 'adjust') {
+            updateAutoFloorPlacementFromGaze();
+        }
     }
 
     if (supportReticle && supportReticle.visible) {
@@ -818,7 +949,7 @@ function renderLoop(timestamp, frame) {
 
     updateGroundAnchorCircleFade(timestamp || performance.now());
 
-    const activeCam = renderer.xr.isPresenting ? renderer.xr.getCamera() : camera;
+    const activeCam = getActiveCameraObject();
     updateScaleDimensionsFrame(activeCam);
 
     renderer.render(scene, camera);
@@ -922,7 +1053,12 @@ function updateScaleBadgeUI() {
 
 function enterGroundAdjustMode() {
     state.mode = 'adjust';
+    state.userTouchedFloor = false;
     document.body.classList.add('is-exploring');
+
+    if (!isDesktopStudioDevice()) {
+        placeModelOnFloorInFrontOfCamera(2.4);
+    }
 
     if (supportReticle) supportReticle.visible = true;
     pulseGroundAnchorCircle(state.selectedCategory);
@@ -938,6 +1074,15 @@ function enterGroundAdjustMode() {
 function lockSupportAndEnterWalkMode() {
     state.mode = 'walk';
     document.body.classList.add('is-exploring');
+
+    // Fijamos la posición actual en el suelo del mundo real (Y = 0 o hit-test XR)
+    if (anchorPivot) {
+        state.anchorPose.offsetX = anchorPivot.position.x;
+        state.anchorPose.offsetY = anchorPivot.position.y;
+        state.anchorPose.offsetZ = anchorPivot.position.z;
+        state.anchorPose.worldPos.copy(anchorPivot.position);
+        state.anchorPose.isWorldLocked = true;
+    }
 
     if (supportReticle) supportReticle.visible = false;
     pulseGroundAnchorCircle(state.selectedCategory);
@@ -990,11 +1135,12 @@ function closeAnchorAndReset() {
     state.pendingFile = null;
     state.activeAnchor = null;
     state.scaleMultiplier = 1.0;
+    state.userTouchedFloor = false;
     state.ratingDrawerOpen = false;
     state.reportDrawerOpen = false;
     state.anchorPose.isWorldLocked = false;
     state.anchorPose.offsetX = 0;
-    state.anchorPose.offsetY = -0.95;
+    state.anchorPose.offsetY = 0;
     state.anchorPose.offsetZ = -2.4;
     state.anchorPose.rotY = 0;
     syncPivotFromTopographicPose();
@@ -1015,7 +1161,6 @@ function closeAnchorAndReset() {
 
 function initTactileControls() {
     const container = document.getElementById('canvas-container');
-    let isDraggingOne = false;
     let lastX = 0, lastY = 0;
     let initialPinchDist = 0;
     let initialScale = 1.0;
@@ -1025,12 +1170,14 @@ function initTactileControls() {
     container.addEventListener('touchstart', (e) => {
         if (!currentModelWrapper || state.mode !== 'adjust') return;
         if (e.touches.length === 1) {
-            isDraggingOne = true;
+            state.isDraggingFinger = true;
+            state.userTouchedFloor = true;
             state.scaleGestureActive = false;
             lastX = e.touches[0].clientX;
             lastY = e.touches[0].clientY;
         } else if (e.touches.length === 2) {
-            isDraggingOne = false;
+            state.isDraggingFinger = false;
+            state.userTouchedFloor = true;
             state.scaleGestureActive = true;
             const dx = e.touches[1].clientX - e.touches[0].clientX;
             const dy = e.touches[1].clientY - e.touches[0].clientY;
@@ -1045,20 +1192,25 @@ function initTactileControls() {
     container.addEventListener('touchmove', (e) => {
         if (!currentModelWrapper || state.mode !== 'adjust') return;
 
-        if (e.touches.length === 1 && isDraggingOne) {
+        if (e.touches.length === 1 && state.isDraggingFinger) {
             const dx = e.touches[0].clientX - lastX;
             const dy = e.touches[0].clientY - lastY;
             lastX = e.touches[0].clientX;
             lastY = e.touches[0].clientY;
 
-            const speed = 0.0045;
+            // Desplazamiento sobre el suelo relativo a hacia dónde mira el usuario
+            const { forward, right } = getCameraHorizontalBasis();
+            const speed = 0.0055;
+            const moveX = (right.x * dx - forward.x * dy) * speed;
+            const moveZ = (right.z * dx - forward.z * dy) * speed;
+
             if (state.xrSession && state.anchorPose.isWorldLocked) {
-                state.anchorPose.worldPos.x += dx * speed;
-                state.anchorPose.worldPos.z += dy * speed;
+                state.anchorPose.worldPos.x += moveX;
+                state.anchorPose.worldPos.z += moveZ;
                 anchorPivot.position.copy(state.anchorPose.worldPos);
             } else {
-                state.anchorPose.offsetX += dx * speed;
-                state.anchorPose.offsetZ += dy * speed;
+                state.anchorPose.offsetX += moveX;
+                state.anchorPose.offsetZ += moveZ;
                 syncPivotFromTopographicPose();
             }
         } else if (e.touches.length === 2 && initialPinchDist > 0) {
@@ -1080,7 +1232,7 @@ function initTactileControls() {
     }, { passive: true });
 
     container.addEventListener('touchend', () => {
-        isDraggingOne = false;
+        state.isDraggingFinger = false;
         initialPinchDist = 0;
         if (state.scaleGestureActive) {
             state.scaleGestureActive = false;
@@ -1101,8 +1253,20 @@ function isValidGlbBinary(arrayBuffer) {
     return magic === 0x46546C67 && version === 2;
 }
 
+async function requestIOSGyroPermissionIfNeeded() {
+    if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
+        try {
+            await DeviceOrientationEvent.requestPermission();
+        } catch (_) {}
+    }
+}
+
 function handleGlbSelection(file) {
     if (!file) return;
+
+    requestIOSGyroPermissionIfNeeded();
+    requestMobileFullscreen();
+
     if (!file.name.toLowerCase().endsWith('.glb')) {
         showStatus(t('status_invalid_glb'));
         return;
@@ -1631,8 +1795,8 @@ async function openAnchorInScene(anchor) {
     state.scaleMultiplier = Number(anchor.escala) || 1.0;
 
     state.anchorPose.offsetX = Number(anchor.pos_x) || 0;
-    state.anchorPose.offsetY = anchor.pos_y !== undefined ? Number(anchor.pos_y) : -0.95;
-    state.anchorPose.offsetZ = anchor.pos_z !== undefined ? Number(anchor.pos_z) : -2.4;
+    state.anchorPose.offsetY = 0;
+    state.anchorPose.offsetZ = Number(anchor.pos_z) || -2.4;
     state.anchorPose.rotY = 0;
     syncPivotFromTopographicPose();
 
@@ -1645,6 +1809,9 @@ async function openAnchorInScene(anchor) {
     }
 
     renderAnchorCard(anchor);
+    if (!isDesktopStudioDevice()) {
+        placeModelOnFloorInFrontOfCamera(2.4);
+    }
     lockSupportAndEnterWalkMode();
 
     if (anchor.modelo_url) {
@@ -1669,8 +1836,40 @@ async function openAnchorInScene(anchor) {
 }
 
 /* =========================================================
-   GPS, ESFERA CERCANA (RADAR) Y ENLACES DIRECTOS
+   GPS, BRÚJULA Y GIROSCOPIO 3DOF
    ========================================================= */
+
+function handleDeviceOrientation(e) {
+    if (isDesktopStudioDevice()) return;
+    if (typeof e.alpha !== 'number' || typeof e.beta !== 'number' || typeof e.gamma !== 'number') return;
+
+    const alpha = THREE.MathUtils.degToRad(e.alpha);
+    const beta = THREE.MathUtils.degToRad(e.beta);
+    const gamma = THREE.MathUtils.degToRad(e.gamma);
+    const orient = window.screen?.orientation?.angle
+        ? THREE.MathUtils.degToRad(window.screen.orientation.angle)
+        : 0;
+
+    _deviceEuler.set(beta, alpha, -gamma, 'YXZ');
+    targetCameraQuat.setFromEuler(_deviceEuler);
+    targetCameraQuat.multiply(_worldTransformQuat);
+    _screenQuat.setFromAxisAngle(_upAxis, -orient);
+    targetCameraQuat.multiply(_screenQuat);
+
+    if (!state.hasGyroData) {
+        state.hasGyroData = true;
+        camera.quaternion.copy(targetCameraQuat);
+        if (state.mode === 'adjust' && currentModelWrapper && !state.userTouchedFloor) {
+            placeModelOnFloorInFrontOfCamera(2.4);
+        }
+    }
+
+    if (typeof e.webkitCompassHeading === 'number') {
+        state.headingRad = THREE.MathUtils.degToRad(e.webkitCompassHeading);
+    } else {
+        state.headingRad = THREE.MathUtils.degToRad(360 - e.alpha);
+    }
+}
 
 function initGpsAndCompass() {
     if ('geolocation' in navigator) {
@@ -1690,13 +1889,9 @@ function initGpsAndCompass() {
         );
     }
 
-    window.addEventListener('deviceorientation', (e) => {
-        if (typeof e.webkitCompassHeading === 'number') {
-            state.headingRad = THREE.MathUtils.degToRad(e.webkitCompassHeading);
-        } else if (typeof e.alpha === 'number') {
-            state.headingRad = THREE.MathUtils.degToRad(360 - e.alpha);
-        }
-    });
+    if (!isDesktopStudioDevice()) {
+        window.addEventListener('deviceorientation', handleDeviceOrientation);
+    }
 }
 
 function updateRadarStatusText() {
@@ -1919,6 +2114,7 @@ function setupAddButtonLongPress() {
     let longPressTriggered = false;
 
     const startPress = () => {
+        requestMobileFullscreen();
         longPressTriggered = false;
         clearTimeout(pressTimer);
         pressTimer = setTimeout(() => {
@@ -1971,6 +2167,9 @@ function bindEvents() {
     });
 
     document.getElementById('btnConfirmPlace').addEventListener('click', () => {
+        if (state.xrSupported && !state.xrSession && !isDesktopStudioDevice()) {
+            startWebXRSessionIfSupported();
+        }
         lockSupportAndEnterWalkMode();
     });
 
@@ -1991,6 +2190,9 @@ function bindEvents() {
     });
 
     document.getElementById('btnCardAnchor').addEventListener('click', () => {
+        if (state.xrSupported && !state.xrSession && !isDesktopStudioDevice()) {
+            startWebXRSessionIfSupported();
+        }
         lockSupportAndEnterWalkMode();
     });
 
@@ -2134,11 +2336,14 @@ function bindEvents() {
 }
 
 window.LocusphereEngine = {
-    version: '1.3.0-plan-studio',
+    version: '1.3.1-plan-studio',
     setOpticalSeeThrough(enabled) {
         document.body.classList.toggle('optical-see-through', Boolean(enabled));
     },
     startWebXR: startWebXRSessionIfSupported,
+    recenterInFront(distance = 2.4) {
+        placeModelOnFloorInFrontOfCamera(distance);
+    },
     getAnchorPose() {
         return {
             lat: state.plannedGeo?.lat ?? state.anchorPose.lat,
@@ -2181,7 +2386,10 @@ document.addEventListener('DOMContentLoaded', async () => {
     const browserLang = (navigator.language || 'es').toLowerCase().startsWith('en') ? 'en' : 'es';
     setLanguage(browserLang);
 
-    if (!isDesktopStudioDevice()) {
+    if (isDesktopStudioDevice()) {
+        document.body.classList.add('pc-studio-active');
+    } else {
+        installMobileFullscreenTrigger();
         startCameraStream();
         checkAndShowArCompatNotice();
     }
