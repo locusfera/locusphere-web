@@ -305,9 +305,11 @@ function saveUserReportReason(anchorId, reason) {
     } catch (_) {}
 }
 
-function showStatus(msg, duration = 1300) {
+function showStatus(msg, duration = 4000) {
     const pill = document.getElementById('statusPill');
     if (!pill) return;
+    const isError = typeof msg === 'string' && /error|fallo|no se pudo|failed|invalid|heavy|pesado/i.test(msg);
+    const effectiveDuration = isError ? Math.max(duration || 0, 7000) : Math.max(duration || 0, 4000);
     pill.textContent = msg;
     pill.classList.remove('hidden');
     pill.style.opacity = '1';
@@ -315,7 +317,7 @@ function showStatus(msg, duration = 1300) {
     statusTimeout = setTimeout(() => {
         pill.style.opacity = '0';
         setTimeout(() => pill.classList.add('hidden'), 360);
-    }, duration);
+    }, effectiveDuration);
 }
 
 /* =========================================================
@@ -1450,6 +1452,48 @@ function isValidExternalByosUrl(rawUrl) {
     }
 }
 
+let pendingShareUrl = null;
+let pendingShareTitle = 'Locusphere.org';
+
+function normalizeCategory(cat) {
+    const normalized = String(cat || '').trim().toLowerCase();
+    if (normalized === 'memoria' || normalized === 'vision' || normalized === 'comercial') {
+        return normalized;
+    }
+    return 'vision';
+}
+
+function resetPublishButton() {
+    pendingShareUrl = null;
+    pendingShareTitle = 'Locusphere.org';
+    const publishBtn = document.getElementById('btnPublishAnchor');
+    if (publishBtn) {
+        publishBtn.disabled = false;
+        publishBtn.textContent = t('publish_share');
+    }
+}
+
+async function handlePublishOrShareClick() {
+    if (pendingShareUrl) {
+        let shared = false;
+        if (navigator.share) {
+            try {
+                await navigator.share({
+                    title: pendingShareTitle,
+                    url: pendingShareUrl
+                });
+                shared = true;
+            } catch (_) {}
+        }
+        if (!shared) {
+            await copyTextSilent(pendingShareUrl);
+            showStatus(state.lang === 'en' ? 'Link copied to clipboard' : 'Enlace copiado al portapapeles', 4000);
+        }
+        return;
+    }
+    await publishAnchorToCloud();
+}
+
 async function publishAnchorToCloud() {
     if (!supabaseClient) {
         showStatus('Configura SUPABASE_URL y SUPABASE_ANON_KEY en app.js', 3500);
@@ -1462,7 +1506,7 @@ async function publishAnchorToCloud() {
     const linkVal = document.getElementById('inputLink').value.trim();
     const byosVal = document.getElementById('inputByosUrl').value.trim();
 
-    const finalCategory = state.selectedCategory;
+    const finalCategory = normalizeCategory(state.selectedCategory);
 
     const plannedGeo = mapPlan?.getPlannedGeo() || null;
     const existingHasCoords = Boolean(
@@ -1562,30 +1606,24 @@ async function publishAnchorToCloud() {
         }
 
         mapPlan?.setFromAnchor(inserted);
-        document.getElementById('classifyModal').classList.add('hidden');
         renderAnchorCard(inserted);
         lockSupportAndEnterWalkMode();
 
         const shareUrl = `${window.location.origin}${window.location.pathname}?id=${inserted.id}`;
         window.history.replaceState({}, '', `?id=${inserted.id}`);
         await copyTextSilent(shareUrl);
-        if (navigator.share) {
-            try {
-                await navigator.share({
-                    title: payload.titulo || 'Locusphere.org',
-                    url: shareUrl
-                });
-            } catch (_) {}
-        }
-        showStatus(t('status_published'), 1600);
+        pendingShareUrl = shareUrl;
+        pendingShareTitle = payload.titulo || 'Locusphere.org';
+        publishBtn.textContent = state.lang === 'en' ? 'Share link' : 'Compartir enlace';
+        showStatus(t('status_published'), 4000);
 
         supabaseClient.rpc('purgar_por_presupuesto').then(() => {}).catch(() => {});
     } catch (err) {
         console.error(err);
         if (err && err.message === 'FILE_TOO_HEAVY') {
-            showStatus(t('status_file_too_heavy'), 3800);
+            showStatus(t('status_file_too_heavy'), 7000);
         } else {
-            showStatus('Error al publicar: ' + (err.message || 'revisa Supabase'), 3600);
+            showStatus(`Error al publicar (cat: ${finalCategory}): ${err.message || 'revisa Supabase'}`, 7000);
         }
     } finally {
         publishBtn.disabled = false;
@@ -2326,8 +2364,7 @@ function bindEvents() {
                     : 'Modo Nómada · Escala y ubicación libres');
             const geoStatusEl = document.getElementById('classifyGeoStatus');
             if (geoStatusEl) geoStatusEl.textContent = geoMsg;
-            const publishBtn = document.getElementById('btnPublishAnchor');
-            if (publishBtn) publishBtn.disabled = false;
+            resetPublishButton();
             document.getElementById('classifyModal').classList.remove('hidden');
         }
     });
@@ -2435,9 +2472,10 @@ function bindEvents() {
         });
     });
 
-    document.getElementById('btnPublishAnchor').addEventListener('click', publishAnchorToCloud);
+    document.getElementById('btnPublishAnchor').addEventListener('click', handlePublishOrShareClick);
 
     document.getElementById('btnCloseClassify').addEventListener('click', () => {
+        resetPublishButton();
         document.getElementById('classifyModal').classList.add('hidden');
     });
     document.getElementById('btnCloseRadar').addEventListener('click', () => {
