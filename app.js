@@ -320,6 +320,25 @@ function showStatus(msg, duration = 4000) {
     }, effectiveDuration);
 }
 
+function update6DofIndicator() {
+    const pill = document.getElementById('sixDofPill');
+    if (!pill) return;
+    if (isDesktopStudioDevice()) {
+        pill.classList.add('hidden');
+        return;
+    }
+    pill.classList.remove('hidden');
+    if (state.xrSession) {
+        pill.textContent = '6DOF';
+        pill.style.color = '#34D399';
+        pill.style.borderColor = 'rgba(52,211,153,0.5)';
+    } else {
+        pill.textContent = state.lang === 'en' ? 'No 6DOF' : 'Sin 6DOF';
+        pill.style.color = '#F59E0B';
+        pill.style.borderColor = 'rgba(245,158,11,0.45)';
+    }
+}
+
 /* =========================================================
    AVISO DE COMPATIBILIDAD WEBXR / ARCORE (NO INTRUSIVO)
    ========================================================= */
@@ -333,6 +352,15 @@ async function checkAndShowArCompatNotice() {
         } catch (_) {
             state.xrSupported = false;
         }
+    }
+    update6DofIndicator();
+    if (!state.xrSupported) {
+        showStatus(
+            state.lang === 'en'
+                ? 'This device does not support 6DOF spatial anchoring'
+                : 'Este dispositivo no soporta anclaje espacial 6DOF',
+            7000
+        );
     }
 
     if (state.xrSupported) return;
@@ -536,13 +564,14 @@ function initThreeScene() {
         if (!hasLiveTrack || (videoEl && videoEl.paused)) {
             startCameraStream();
         }
-        if (state.xrEndedWhileViewing && state.xrSupported && currentModelWrapper) {
+        if (state.xrSupported && currentModelWrapper) {
             const wakeBtn = document.getElementById('btnWakeCamera');
             if (wakeBtn) {
-                wakeBtn.textContent = state.lang === 'en' ? 'Resume 3D AR' : 'Reactivar AR 3D';
+                wakeBtn.textContent = state.lang === 'en' ? 'Enable 6DOF AR' : 'Activar AR 6DOF';
                 wakeBtn.classList.remove('hidden');
             }
         }
+        update6DofIndicator();
     };
 
     document.addEventListener('visibilitychange', () => {
@@ -868,7 +897,7 @@ async function startWebXRSessionIfSupported() {
         const overlayRoot = document.getElementById('xr-overlay-root') || document.body;
         const session = await navigator.xr.requestSession('immersive-ar', {
             requiredFeatures: ['local'],
-            optionalFeatures: ['hit-test', 'dom-overlay', 'anchors'],
+            optionalFeatures: ['hit-test', 'dom-overlay', 'anchors', 'local-floor'],
             domOverlay: { root: overlayRoot }
         });
 
@@ -880,11 +909,17 @@ async function startWebXRSessionIfSupported() {
             state.cameraStream = null;
         }
 
-        renderer.xr.setReferenceSpaceType('local');
+        try {
+            state.xrRefSpace = await session.requestReferenceSpace('local-floor');
+            renderer.xr.setReferenceSpaceType('local-floor');
+        } catch (_) {
+            state.xrRefSpace = await session.requestReferenceSpace('local');
+            renderer.xr.setReferenceSpaceType('local');
+        }
         await renderer.xr.setSession(session);
 
-        state.xrRefSpace = await session.requestReferenceSpace('local');
         state.xrViewerSpace = await session.requestReferenceSpace('viewer');
+        update6DofIndicator();
 
         if (session.requestHitTestSource) {
             try {
@@ -903,11 +938,15 @@ async function startWebXRSessionIfSupported() {
             state.xrHitTestSource = null;
             state.xrHasHitPose = false;
             document.body.classList.remove('xr-session-active');
+            if (currentModelWrapper && anchorPivot) {
+                syncPivotFromTopographicPose();
+            }
+            update6DofIndicator();
             startCameraStream();
             if (state.xrEndedWhileViewing && state.xrSupported && !isDesktopStudioDevice()) {
                 const wakeBtn = document.getElementById('btnWakeCamera');
                 if (wakeBtn) {
-                    wakeBtn.textContent = state.lang === 'en' ? 'Resume 3D AR' : 'Reactivar AR 3D';
+                    wakeBtn.textContent = state.lang === 'en' ? 'Enable 6DOF AR' : 'Activar AR 6DOF';
                     wakeBtn.classList.remove('hidden');
                 }
             }
@@ -1627,6 +1666,7 @@ async function publishAnchorToCloud() {
             pos_y: 0,
             pos_z: 0,
             modelo_url: modelUrl,
+            url_modelo: modelUrl,
             storage_mode: storageMode,
             expira_en: expiraEn
         };
@@ -1651,7 +1691,10 @@ async function publishAnchorToCloud() {
         lockSupportAndEnterWalkMode();
 
         const shareUrl = `${window.location.origin}${window.location.pathname}?id=${inserted.id}`;
-        window.history.replaceState({}, '', `?id=${inserted.id}`);
+        window.history.replaceState(null, '', `?id=${inserted.id}`);
+        try {
+            sessionStorage.setItem('locusphere_last_published_id', String(inserted.id));
+        } catch (_) {}
         await copyTextSilent(shareUrl);
         pendingShareUrl = shareUrl;
         pendingShareTitle = payload.titulo || 'Locusphere.org';
