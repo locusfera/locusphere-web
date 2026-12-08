@@ -8,7 +8,7 @@ import { initMapPlanModule, isDesktopStudioDevice } from './map-plan.js?v=45';
  */
 
 const SUPABASE_URL = 'https://jxcmvmgorxtnuucwhtlk.supabase.co';
-const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imp4Y212bWdvcnh0bnV1Y3dodGxrIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzQ1MDQyMzAsImV4cCI6MjA5MDA4MDIzMH0.6pE9xE4W25uO7qT53K_6R9O-2W-Y5E83823-0O-q2R0';
+const SUPABASE_ANON_KEY = 'sb_publishable_t7H3N_svBg-CekLbGO95qg_KrD-su5U';
 const STORAGE_BUCKET = 'obras-3d';
 
 // Límites técnicos de nube gratuita (BYOS supera este límite sin coste de nube)
@@ -524,6 +524,34 @@ function initThreeScene() {
         }, 120);
     });
 
+    const handleAppResume = () => {
+        if (isDesktopStudioDevice() || state.xrSession) return;
+        const videoEl = document.getElementById('bg-camera');
+        const stream = videoEl && videoEl.srcObject;
+        const hasLiveTrack = Boolean(
+            stream &&
+            typeof stream.getVideoTracks === 'function' &&
+            stream.getVideoTracks().some((tr) => tr.readyState === 'live')
+        );
+        if (!hasLiveTrack || (videoEl && videoEl.paused)) {
+            startCameraStream();
+        }
+        if (state.xrEndedWhileViewing && state.xrSupported && currentModelWrapper) {
+            const wakeBtn = document.getElementById('btnWakeCamera');
+            if (wakeBtn) {
+                wakeBtn.textContent = state.lang === 'en' ? 'Resume 3D AR' : 'Reactivar AR 3D';
+                wakeBtn.classList.remove('hidden');
+            }
+        }
+    };
+
+    document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') {
+            handleAppResume();
+        }
+    });
+    window.addEventListener('pageshow', handleAppResume);
+
     renderer.setAnimationLoop(renderLoop);
 }
 
@@ -867,6 +895,7 @@ async function startWebXRSessionIfSupported() {
         }
 
         session.addEventListener('end', () => {
+            state.xrEndedWhileViewing = Boolean(currentModelWrapper);
             clearNomadXRAnchor();
             state.xrSession = null;
             state.xrRefSpace = null;
@@ -875,6 +904,13 @@ async function startWebXRSessionIfSupported() {
             state.xrHasHitPose = false;
             document.body.classList.remove('xr-session-active');
             startCameraStream();
+            if (state.xrEndedWhileViewing && state.xrSupported && !isDesktopStudioDevice()) {
+                const wakeBtn = document.getElementById('btnWakeCamera');
+                if (wakeBtn) {
+                    wakeBtn.textContent = state.lang === 'en' ? 'Resume 3D AR' : 'Reactivar AR 3D';
+                    wakeBtn.classList.remove('hidden');
+                }
+            }
         });
 
         showStatus(t('status_xr_active'), 1600);
@@ -974,7 +1010,12 @@ function renderLoop(timestamp, frame) {
             }
         }
 
-        if (state.xrPendingNomadAnchor && isNomadObject() && anchorPivot) {
+        if (!state.xrNomadAnchor && !state.xrPendingNomadAnchor && (state.mode !== 'adjust' || state.userTouchedFloor) && anchorPivot) {
+            state.xrPendingNomadAnchor = true;
+            state.anchorPose.isWorldLocked = true;
+        }
+
+        if (state.xrPendingNomadAnchor && anchorPivot) {
             state.xrPendingNomadAnchor = false;
             if (typeof frame.createAnchor === 'function') {
                 clearNomadXRAnchor();
@@ -987,7 +1028,7 @@ function renderLoop(timestamp, frame) {
                     );
                     frame.createAnchor(rigid, state.xrRefSpace)
                         .then((xrAnchor) => {
-                            if (state.xrSession && isNomadObject() && state.anchorPose.isWorldLocked) {
+                            if (state.xrSession && state.anchorPose.isWorldLocked) {
                                 clearNomadXRAnchor();
                                 state.xrNomadAnchor = xrAnchor;
                             } else {
@@ -999,7 +1040,7 @@ function renderLoop(timestamp, frame) {
             }
         }
 
-        if (state.xrNomadAnchor && isNomadObject() && anchorPivot) {
+        if (state.xrNomadAnchor && anchorPivot) {
             const anchorPose = frame.getPose(state.xrNomadAnchor.anchorSpace, state.xrRefSpace);
             if (anchorPose) {
                 const p = anchorPose.transform.position;
