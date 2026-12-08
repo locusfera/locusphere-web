@@ -328,6 +328,7 @@ function update6DofIndicator() {
         return;
     }
     pill.classList.remove('hidden');
+    pill.style.bottom = state.mode === 'adjust' ? '138px' : '24px';
     if (state.xrSession) {
         pill.textContent = '6DOF';
         pill.style.color = '#34D399';
@@ -941,6 +942,10 @@ async function startWebXRSessionIfSupported() {
             if (currentModelWrapper && anchorPivot) {
                 syncPivotFromTopographicPose();
             }
+            if (state.mode !== 'adjust') {
+                if (supportReticle) supportReticle.visible = false;
+                fadeOutScaleDimensions();
+            }
             update6DofIndicator();
             startCameraStream();
             if (state.xrEndedWhileViewing && state.xrSupported && !isDesktopStudioDevice()) {
@@ -954,7 +959,9 @@ async function startWebXRSessionIfSupported() {
 
         showStatus(t('status_xr_active'), 1600);
         return true;
-    } catch (_) {
+    } catch (err) {
+        console.error('WebXR start error:', err);
+        showStatus('Error WebXR: ' + (err?.message || 'no disponible'), 7000);
         return false;
     }
 }
@@ -1110,6 +1117,12 @@ function renderLoop(timestamp, frame) {
         }
     }
 
+    if (state.mode === 'adjust') {
+        if (groundAnchorCircle) groundAnchorCircle.visible = false;
+    } else {
+        if (supportReticle) supportReticle.visible = false;
+    }
+
     if (supportReticle && supportReticle.visible) {
         const pulse = 1 + Math.sin((timestamp || 0) * 0.005) * 0.04;
         supportReticle.scale.set(pulse, 1, pulse);
@@ -1117,8 +1130,10 @@ function renderLoop(timestamp, frame) {
 
     updateGroundAnchorCircleFade(timestamp || performance.now());
 
-    const activeCam = getActiveCameraObject();
-    updateScaleDimensionsFrame(activeCam);
+    if (state.mode === 'adjust') {
+        const activeCam = getActiveCameraObject();
+        updateScaleDimensionsFrame(activeCam);
+    }
 
     renderer.render(scene, camera);
 }
@@ -1261,7 +1276,9 @@ function lockSupportAndEnterWalkMode() {
     }
 
     if (supportReticle) supportReticle.visible = false;
+    fadeOutScaleDimensions();
     pulseGroundAnchorCircle(state.selectedCategory);
+    update6DofIndicator();
     document.getElementById('supportReticleBadge')?.classList.add('hidden');
     document.getElementById('tactileHud')?.classList.add('hidden');
     document.getElementById('fabContainer')?.classList.remove('hidden');
@@ -2370,7 +2387,18 @@ function setupAddButtonLongPress() {
    ========================================================= */
 
 function bindEvents() {
-    document.getElementById('btnWakeCamera')?.addEventListener('click', () => {
+    document.getElementById('btnWakeCamera')?.addEventListener('click', async () => {
+        if (state.xrSupported && !state.xrSession && !isDesktopStudioDevice()) {
+            if (currentModelWrapper) capturePendingXRHandoff();
+            const wakeBtn = document.getElementById('btnWakeCamera');
+            if (wakeBtn) wakeBtn.classList.add('hidden');
+            const started = await startWebXRSessionIfSupported();
+            if (!started) {
+                state.pendingXRHandoff = null;
+                startCameraStream();
+            }
+            return;
+        }
         startCameraStream();
     });
 
